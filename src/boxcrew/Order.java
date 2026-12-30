@@ -10,6 +10,7 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 record Order(String area, String table, String dest, List<String> bots, boolean craft,
              boolean machines, Map<String,Integer> demand) {
     static int[] numbers(String s,int count){
+        if(s.contains("_"))throw new IllegalArgumentException("坐标填写不完整，请补全各轴");
         String[] parts=s.trim().split("[,，\\s]+");
         if(parts.length!=count)throw new IllegalArgumentException("坐标需要 "+count+" 个整数");
         int[] result=new int[count];

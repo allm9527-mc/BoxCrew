@@ -18,7 +18,7 @@ public final class Client implements ClientModInitializer {
     static Order plan;
     static String signature="",status="选择投影后生成清单",details="";
     static LocalRun run;
-    static int generation;
+    static volatile int generation;
     static boolean busy;
     static Minecraft mc(){return Minecraft.getInstance();}
     static void message(String text){
@@ -59,6 +59,7 @@ public final class Client implements ClientModInitializer {
             try{
                 if(!FabricLoader.getInstance().isModLoaded("litematica"))throw new IllegalArgumentException("客户端需要 Litematica");
                 var items=Projection.load(cfg.file);
+                ContextData.demand=Map.copyOf(items);
                 if(model)message("已读取 "+items.size()+" 种材料 · 模型调度中…");
                 var future=model?Model.call(cfg,items):CompletableFuture.completedFuture("{}");
                 future.whenComplete((result,err)->mc().execute(()->{
@@ -107,7 +108,12 @@ public final class Client implements ClientModInitializer {
         message("已请求 Carpet 召唤 "+names+"，请核对服务器反馈");
     }
     @Override public void onInitializeClient(){
+        for(String dependency:List.of("malilib","litematica")){
+            if(!FabricLoader.getInstance().isModLoaded(dependency))
+                throw new IllegalStateException("BoxCrew 客户端缺少前置 "+dependency+"。请安装 MaLiLib 和 Litematica 的 26.1.2 版本。");
+        }
         cfg=Settings.load();
+        fi.dy.masa.malilib.event.RenderEventHandler.getInstance().registerWorldLastRenderer(Stations.INSTANCE);
         var open=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.boxcrew.panel",GLFW.GLFW_KEY_F7,KeyMapping.Category.MISC));
         var stopKey=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.boxcrew.stop",GLFW.GLFW_KEY_F8,KeyMapping.Category.MISC));
         ClientPlayNetworking.registerGlobalReceiver(BoxCrew.Wire.ID,(pkt,ctx)->{
@@ -116,10 +122,13 @@ public final class Client implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((c,m)->{
             if(run!=null)run.end();
+            Stations.clear();ContextData.reset();
+            cfg.mcp=false;cfg.code=false;
             generation++;busy=false;run=null;plan=null;status="请生成新任务";details="";
         });
         ClientTickEvents.END_CLIENT_TICK.register(m->{
             if(m.player==null)return;
+            if(m.player.tickCount%5==0)Stations.update(m);
             while(stopKey.consumeClick())stop();
             while(open.consumeClick())if(m.screen==null&&run==null)m.setScreen(new Panel(null));
             if(run!=null){
@@ -127,6 +136,7 @@ public final class Client implements ClientModInitializer {
                     if(com.mojang.blaze3d.platform.InputConstants.isKeyDown(m.getWindow(),GLFW.GLFW_KEY_F8)){stop();return;}
                     if(run.tick()){run.end();run=null;}
                 }catch(Exception ex){run.end();run=null;fail(ex);}
+                catch(LinkageError ex){try{run.end();}catch(LinkageError ignored){}run=null;message("模组 API 不兼容，已停止，请检查 Baritone 版本");}
             }
         });
     }

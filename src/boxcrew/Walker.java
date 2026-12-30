@@ -1,6 +1,9 @@
 package boxcrew;
 
 import java.util.*;
+import baritone.api.*;
+import baritone.api.pathing.goals.*;
+import baritone.api.process.ICustomGoalProcess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.*;
@@ -8,24 +11,61 @@ import net.minecraft.world.level.*;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.*;
 
-/** Finds a visible interaction face on a flat warehouse floor. Never digs a route. */
+/** Baritone handles travel. The client validates the final face and reach before interacting. */
 final class Walker {
     final Minecraft mc=Client.mc();
     final LocalPlayer p=mc.player;
     final Level level=mc.level;
-    final Deque<BlockPos> path=new ArrayDeque<>();
     int ticks,settle;
-    boolean moving;
-    void stop(){
-        if(moving)mc.options.keyUp.setDown(false);
-        moving=false;
+    private Goal goal;
+    private int started,attempts;
+    private BlockPos last;
+    private IBaritone bot;
+    private final List<Runnable> restore=new ArrayList<>();
+    <T> void guard(baritone.api.Settings.Setting<T> setting,T fixed){
+        T saved=setting.value;
+        setting.value=fixed;
+        restore.add(()->{if(Objects.equals(setting.value,fixed))setting.value=saved;});
     }
-    void reset(){stop();path.clear();ticks=settle=0;}
-    boolean ground(BlockPos pos){
-        if(!level.isLoaded(pos)||!level.isEmptyBlock(pos)||!level.isEmptyBlock(pos.above()))return false;
+    void start(Goal newGoal){
+        bot=BaritoneAPI.getProvider().getPrimaryBaritone();
+        var path=bot.getPathingBehavior();
+        var proc=bot.getCustomGoalProcess();
+        if(proc.isActive()||path.hasPath()||path.getInProgress().isPresent()||
+            bot.getPathingControlManager().mostRecentInControl().filter(v->v.isActive()&&!v.isTemporary()).isPresent())
+            throw new IllegalStateException("Baritone 正在执行其他任务，请先结束它");
+        var s=BaritoneAPI.getSettings();
+        guard(s.renderGoal,false);guard(s.renderPath,false);
+        guard(s.allowBreak,false);guard(s.allowBreakAnyway,new ArrayList<>());
+        guard(s.allowPlace,false);guard(s.allowParkour,false);guard(s.allowParkourPlace,false);
+        guard(s.allowWaterBucketFall,false);guard(s.allowInventory,false);guard(s.autoTool,false);
+        guard(s.disconnectOnArrival,false);guard(s.allowWalkOnMagmaBlocks,false);
+        goal=newGoal;started=ticks;
+        try{proc.setGoalAndPath(goal);}
+        catch(RuntimeException|LinkageError e){stop();throw new IllegalStateException("Baritone 启动失败",e);}
+    }
+    void stop(){
+        try{
+            if(goal!=null){
+                ICustomGoalProcess proc=bot.getCustomGoalProcess();
+                if(proc.getGoal()==goal || (!proc.isActive() && bot.getPathingBehavior().getGoal()==goal)){
+                    if(proc.isActive())proc.onLostControl();
+                    if(bot.getPathingBehavior().getGoal()==goal)bot.getPathingBehavior().cancelEverything();
+                }
+            }
+        }finally{
+            goal=null;restore.forEach(Runnable::run);restore.clear();
+        }
+    }
+    void reset(){stop();ticks=settle=attempts=0;last=null;}
+    static boolean ground(Level level,BlockPos pos){
+        if(!level.isLoaded(pos)||!level.getBlockState(pos).getCollisionShape(level,pos).isEmpty()
+            ||!level.getBlockState(pos.above()).getCollisionShape(level,pos.above()).isEmpty()
+            ||!level.getFluidState(pos).isEmpty()||!level.getFluidState(pos.above()).isEmpty())return false;
         var floor=level.getBlockState(pos.below());
-        return floor.isCollisionShapeFullBlock(level,pos.below()) && floor.getBlock()!=Blocks.MAGMA_BLOCK
-            && floor.getBlock()!=Blocks.ICE && floor.getBlock()!=Blocks.PACKED_ICE && floor.getBlock()!=Blocks.BLUE_ICE;
+        return floor.isFaceSturdy(level,pos.below(),Direction.UP) && floor.getBlock()!=Blocks.MAGMA_BLOCK
+            && floor.getBlock()!=Blocks.CAMPFIRE&&floor.getBlock()!=Blocks.SOUL_CAMPFIRE
+            && level.getBlockState(pos).getBlock()!=Blocks.FIRE && level.getBlockState(pos).getBlock()!=Blocks.SOUL_FIRE;
     }
     void look(Vec3 point){
         var d=point.subtract(p.getEyePosition());
@@ -39,45 +79,37 @@ final class Walker {
         if(hit.getType()!=HitResult.Type.BLOCK||!hit.getBlockPos().equals(at)||(top&&hit.getDirection()!=Direction.UP))return null;
         return hit;
     }
-    void route(BlockPos at,boolean top,boolean pickup){
-        var seen=new HashMap<BlockPos,BlockPos>();
-        var open=new ArrayDeque<BlockPos>();
-        var start=p.blockPosition();open.add(start);seen.put(start,null);
-        while(!open.isEmpty()&&seen.size()<=4096){
-            BlockPos here=open.remove();
-            var eye=Vec3.atBottomCenterOf(here).add(0,p.getEyeHeight(),0);
-            if(pickup?here.equals(at):(!top||!here.equals(at.above()))&&ray(eye,at,top)!=null){
-                for(var q=here;q!=null&&!q.equals(start);q=seen.get(q))path.addFirst(q);
-                if(path.isEmpty())path.add(here);
-                return;
-            }
-            for(var step:new Direction[]{Direction.EAST,Direction.WEST,Direction.NORTH,Direction.SOUTH}){
-                var next=here.relative(step);
-                if(!seen.containsKey(next)&&ground(next)){
-                    seen.put(next,here);open.add(next);
-                }
-            }
+    Goal stance(BlockPos at,boolean top,boolean pickup){
+        if(pickup)return new GoalBlock(at);
+        var goals=new ArrayList<Goal>();
+        for(var q:BlockPos.betweenClosed(at.offset(-4,-5,-4),at.offset(4,3,4))){
+            if((top && q.equals(at.above()))||q.equals(last)||!ground(level,q))continue;
+            var eye=Vec3.atBottomCenterOf(q).add(0,p.getEyeHeight(),0);
+            if(ray(eye,at,top)!=null)goals.add(new GoalBlock(q.getX(),q.getY(),q.getZ()));
         }
-        throw new IllegalStateException("平地不可达或被遮挡 "+Order.coords(at));
+        if(goals.isEmpty())throw new IllegalStateException("找不到可交互站位 "+Order.coords(at));
+        return new GoalComposite(goals.toArray(Goal[]::new));
     }
     BlockHitResult approach(BlockPos at,boolean top){
         if(++ticks>1600)throw new IllegalStateException("寻路超时 "+Order.coords(at));
         var hit=ray(p.getEyePosition(),at,top);
         if(hit!=null&&(!top||!p.getBoundingBox().intersects(new AABB(at.above())))){
-            stop();path.clear();look(hit.getLocation());
+            stop();look(hit.getLocation());
             return ++settle>=4?hit:null;
         }
         settle=0;
         walk(at,top,false);return null;
     }
     void walk(BlockPos at,boolean top,boolean pickup){
-        if(path.isEmpty())route(at,top,pickup);
-        var next=path.getFirst();
-        if(!ground(next)&&!next.equals(p.blockPosition()))throw new IllegalStateException("路径改变，停止行走");
-        var goal=Vec3.atBottomCenterOf(next);
-        if(goal.distanceTo(p.position())<0.24){
-            path.remove();stop();return;
+        if(pickup&&p.blockPosition().equals(at)){stop();return;}
+        if(goal==null){
+            if(++attempts>4)throw new IllegalStateException("Baritone 未能到达 "+Order.coords(at));
+            start(stance(at,top,pickup));return;
         }
-        look(goal.add(0,p.getEyeHeight(),0));mc.options.keyUp.setDown(true);moving=true;
+        var proc=bot.getCustomGoalProcess();
+        if(proc.isActive() && proc.getGoal()!=goal)throw new IllegalStateException("Baritone 目标已切换");
+        if(!proc.isActive()&&ticks-started>10){
+            last=p.blockPosition().immutable();stop();
+        }
     }
 }

@@ -2,7 +2,8 @@ param(
  [string]$Instance = "$env:APPDATA\.minecraft\versions\26.1.2-Fabric_0.19.3",
  [string]$Jdk = "$env:APPDATA\.minecraft\runtime\java-runtime-epsilon",
  [string]$Out = "$PSScriptRoot\build",
- [switch]$Test
+ [switch]$Test,
+ [string]$ExtraMods = ''
 )
 $ErrorActionPreference = 'Stop'
 if (!(Test-Path -LiteralPath $Instance -PathType Container)) {
@@ -24,6 +25,11 @@ foreach($lib in $meta.libraries) {
 }
 $cp += @(Get-ChildItem -LiteralPath "$Instance\.fabric\processedMods" -Filter 'fabric-*.jar' | ForEach-Object FullName)
 $cp += @(Get-ChildItem -LiteralPath "$Instance\mods" -Filter '*.jar' | Where-Object Name -Match '(litematica-fabric|malilib-|modmenu-|fabric-carpet-)' | ForEach-Object FullName)
+$modDirs=@("$Instance\mods")
+if ($ExtraMods) { $modDirs += $ExtraMods }
+foreach($modDir in $modDirs) {
+    $cp += @(Get-ChildItem -LiteralPath $modDir -Filter '*.jar' | Where-Object Name -Match '(baritone-(api|unoptimized)-fabric|chesttracker-)' | ForEach-Object FullName)
+}
 $Out = [IO.Path]::GetFullPath($Out)
 $classes = "$Out\bin-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 New-Item -ItemType Directory -Force -Path $classes | Out-Null
@@ -36,7 +42,7 @@ function Invoke-BoxCrewCompiler([string[]]$Sources,[string]$Target,[string]$Clas
     if ($LASTEXITCODE) {throw "Compilation failed ($LASTEXITCODE)"}
 }
 Invoke-BoxCrewCompiler $files $classes ($cp -join ';')
-& "$Jdk\bin\jar.exe" "-J-Djava.io.tmpdir=$Out" --create --file "$Out\boxcrew-0.1.0+26.1.2.jar" -C $classes . -C "$PSScriptRoot\resources" .
+& "$Jdk\bin\jar.exe" "-J-Djava.io.tmpdir=$Out" --create --file "$Out\boxcrew-0.2.0+26.1.2.jar" -C $classes . -C "$PSScriptRoot\resources" .
 if ($LASTEXITCODE) {throw 'Packaging failed'}
 if ($Test) {
     $testFiles = @(Get-ChildItem "$PSScriptRoot\tests" -Recurse -Filter '*.java' | ForEach-Object FullName)
@@ -48,4 +54,4 @@ if ($Test) {
         if ($LASTEXITCODE) {throw 'Tests failed'}
     } finally {Pop-Location}
 }
-Write-Output "$Out\boxcrew-0.1.0+26.1.2.jar"
+Write-Output "$Out\boxcrew-0.2.0+26.1.2.jar"

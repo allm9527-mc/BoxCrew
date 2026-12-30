@@ -129,9 +129,60 @@ public final class Checks {
             ok(BoxCrew.JSON.fromJson(BoxCrew.JSON.toJson(wire),BoxCrew.Message.class).equals(wire),"wire roundtrip");
         }finally{server.stop(0);}
     }
+    static void mcp(Path mods) throws Exception {
+        var cfg=new Settings();cfg.model="mock";cfg.mcp=true;cfg.code=true;
+        cfg.key="only-for-loopback";
+        var state=BoxCrew.JSON.toJson(Map.of("created",System.currentTimeMillis(),"materials",Map.of(piston,4),
+            "lastClientScan",Map.of("stock",Map.of(stone,16),"time",0,"containers",1,"emptyBoxes",1)));
+        var endpoint=new boxcrew.mcp.McpServer(mods,()->state,true);
+        var client=new boxcrew.mcp.ModelTools(endpoint);
+        ok(client.functions().size()==4,"all MCP tools");
+        var basic=new boxcrew.mcp.ModelTools(new boxcrew.mcp.McpServer(mods,()->state,false));
+        ok(basic.functions().size()==2,"code reading disabled");
+        var method=Map.of("mod","malilib","className","fi.dy.masa.malilib.gui.GuiBase","method","initGui");
+        java.util.function.BiFunction<String,Map<String,String>,com.google.gson.JsonArray> call=(name,args)->
+            BoxCrew.JSON.toJsonTree(List.of(Map.of("id","c1","type","function","function",Map.of("name",name,
+                "arguments",BoxCrew.JSON.toJson(args))))).getAsJsonArray();
+        reject(()->basic.append(call.apply("read_method",method),new ArrayList<>()));
+        reject(()->client.append(call.apply("run_command",Map.of()),new ArrayList<>()));
+        var log=new ArrayList<Object>();
+        client.append(call.apply("read_method",Map.of("mod","malilib","className","../boxcrew.json")),log);
+        ok(log.getLast().toString().contains("Invalid arguments"),"reject file paths");
+        log.clear();
+        client.append(call.apply("read_method",method),log);
+        ok(log.getLast().toString().contains("clearElements"),"real MaLiLib bytecode");
+        ok(!cfg.signature().contains(cfg.key)&&!cfg.signature().contains("mcp"),"session-only MCP consent");
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var requests=new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/v1/chat/completions",x->{
+            try(x){
+                String body=new String(x.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+                int n=requests.incrementAndGet();
+                if(!body.contains("tools")||body.contains(cfg.key)||(n==2&&!body.contains("minecraft:cobblestone=16"))||
+                    (n==3&&!body.contains("clearElements"))){x.sendResponseHeaders(400,-1);return;}
+                Object response=switch(n){
+                    case 1-> Map.of("tool_calls",call.apply("warehouse_state",Map.of("section","lastClientScan")));
+                    case 2-> Map.of("tool_calls",call.apply("read_method",method));
+                    default-> Map.of("content","{}");
+                };
+                var payload=BoxCrew.JSON.toJson(Map.of("choices",List.of(Map.of("message",response)))).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                x.sendResponseHeaders(200,payload.length);x.getResponseBody().write(payload);
+            }
+        });
+        server.start();
+        try{
+            cfg.api="http://127.0.0.1:"+server.getAddress().getPort()+"/v1/chat/completions";
+            String result=Model.request(cfg,Map.of(piston,4),client,Client.generation).join();
+            ok(result.equals("{}")&&requests.get()==3,"two MCP tool calls plus final model response");
+        }finally{server.stop(0);}
+    }
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();
         api();
+        if(args.length>0)mcp(Path.of(args[0]).getParent().resolve("mods"));
+        ok(Panel.pack(Panel.unpack("-4 65 789",3)).equals("-4 65 789"),"coordinate roundtrip");
+        ok(Panel.pack(new String[]{"","",""}).isBlank(),"optional coordinates");
+        reject(()->Order.pos(Panel.pack(new String[]{"1","","3"})));
         var access=RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
         try(var resources=new MultiPackResourceManager(PackType.SERVER_DATA,List.of(ServerPacksSource.createVanillaPackSource()))){
             for(var entry:TagLoader.loadTagsForExistingRegistries(resources,access))entry.apply();

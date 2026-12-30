@@ -45,6 +45,10 @@ final class LocalRun {
 
     LocalRun(Order order,boolean execute,String padText) throws Exception {
         this.order=order;this.execute=execute;
+        if(!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("baritone"))
+            throw new IllegalStateException("当前账号需要 Baritone API Fabric 1.18.0");
+        try {baritone.api.BaritoneAPI.getProvider().getPrimaryBaritone();}
+        catch(LinkageError|RuntimeException e){throw new IllegalStateException("请安装 Baritone API 版并移除重复版本");}
         check(!p.isSpectator(),"旁观模式无法执行");
         pad=execute?Order.pos(padText):null;
         if(execute){
@@ -190,6 +194,8 @@ final class LocalRun {
         var sources=order.sources(level,true);
         check(!sources.isEmpty(),"仓区没有可识别的容器");
         sources.sort(Comparator.comparingDouble(pos->p.distanceToSqr(pos.getCenter())));
+        int hints=ChestHints.order(level,sources,remaining.keySet());
+        if(hints>0)Client.message("ChestTracker 标出 "+hints+" 个候选箱 · 将实际开箱核实");
         for(var pos:sources){
             interact(pos,false,()->{seen.put(pos,snapshot());Client.status="盘点 "+seen.size()+" / "+sources.size();return true;});
         }
@@ -200,6 +206,7 @@ final class LocalRun {
         for(var s:seen.values()){
             boxes+=s.boxes;s.items.forEach((k,v)->Planner.add(stock,k,v));
         }
+        ContextData.inventory(order.area(),stock,seen.size(),boxes);
         var pocket=new HashMap<String,Integer>();
         int free=0;
         if(execute)for(int i=1;i<36;i++){
@@ -352,7 +359,7 @@ final class LocalRun {
     boolean pickup(){
         check(++wait<180,"没有拾取到本批潜影盒，请检查 "+Order.coords(pad));
         if(matchingBoxes()<=boxCountBefore){
-            if(wait>10)walker.walk(pad,false,true);
+            if(wait>10){walker.ticks++;walker.walk(pad,false,true);}
             return false;
         }
         walker.reset();
