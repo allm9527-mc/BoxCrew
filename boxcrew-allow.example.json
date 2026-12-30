@@ -1,0 +1,20 @@
+[
+  {
+    "uuid": "00000000-0000-0000-0000-000000000000",
+    "dimension": "minecraft:overworld",
+    "area": "0 0 0 0",
+    "table": "8 64 8",
+    "dest": "",
+    "bots": ["BC_01","BC_02"],
+    "machines": false
+  },
+  {
+    "uuid": "00000000-0000-0000-0000-000000000000",
+    "dimension": "minecraft:overworld",
+    "area": "0 0 0 0",
+    "table": "8 64 8",
+    "dest": "10 64 8",
+    "bots": ["BC_01","BC_02"],
+    "machines": false
+  }
+]

@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "boxcrew.mixins",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["AttackMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

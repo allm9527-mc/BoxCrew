@@ -1,0 +1,168 @@
+package boxcrew;
+
+import java.nio.file.*;
+import java.util.*;
+import java.net.*;
+import com.sun.net.httpserver.HttpServer;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.*;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.server.packs.*;
+import net.minecraft.server.packs.repository.*;
+import net.minecraft.server.packs.resources.*;
+import net.minecraft.tags.TagLoader;
+import net.minecraft.util.profiling.InactiveProfiler;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.crafting.*;
+
+public final class Checks {
+    static int count;
+    static void ok(boolean cond,String msg){if(!cond)throw new AssertionError(msg);count++;}
+    static void reject(Runnable r){try{r.run();}catch(RuntimeException ex){count++;return;}throw new AssertionError("Request should be rejected");}
+    static final String piston="minecraft:piston",wood="minecraft:oak_log",planks="minecraft:oak_planks",stone="minecraft:cobblestone";
+    static final class Recipes extends RecipeManager {
+        Recipes(net.minecraft.core.HolderLookup.Provider access,ResourceManager rm){
+            super(access);
+            var p=InactiveProfiler.INSTANCE;
+            apply(prepare(rm,p),rm,p);
+            finalizeRecipeLoading(FeatureFlags.DEFAULT_FLAGS);
+        }
+    }
+    static void testPlanner(Planner.Book book, Recipes rm){
+        var plan=new Planner(book,Catalog::limit);
+        var raw=Map.of(wood,3,stone,16,"minecraft:redstone",4,"minecraft:iron_ingot",4);
+        var b=plan.next(Map.of(piston,4),raw,27,true);
+        ok(b.cargo.equals(Map.of(piston,4))&&b.take.equals(raw),"pistons "+b.cargo+" raw "+b.take);
+        ok(b.steps.size()==2&&b.surplus.isEmpty(),"piston chain");
+        for(var step:b.steps){
+            var grid=CraftingInput.of(3,3,step.grid().stream().map(id->id.isBlank()?ItemStack.EMPTY:new ItemStack(Catalog.item(id))).toList());
+            var recipe=rm.getRecipes().stream().map(RecipeHolder::value).filter(r->r instanceof ShapedRecipe||r instanceof ShapelessRecipe)
+                .map(r->(CraftingRecipe)r).filter(r->r.matches(grid,null)).findFirst().orElseThrow();
+            var out=recipe.assemble(grid);
+            ok(Catalog.id(out).equals(step.rule().output())&&out.getCount()==step.rule().count(),"server verification");
+        }
+        var demoStock=Map.of(wood,5,stone,16,"minecraft:redstone",4,"minecraft:iron_ingot",4);
+        var demo=plan.next(new TreeMap<>(Map.of(piston,4,planks,5)),demoStock,27,true);
+        ok(demo.cargo.equals(Map.of(planks,5,piston,4))&&demo.slots==2,"demo order");
+        ok(demo.take.equals(demoStock)&&demo.surplus.equals(Map.of(planks,3)),"demo conservation");
+        var partial=plan.next(Map.of(piston,12),raw,27,true);
+        ok(partial.cargo.get(piston)==4,"partial "+partial.cargo);
+        var reserve=new LinkedHashMap<String,Integer>();
+        reserve.put("minecraft:stick",4);reserve.put(planks,2);
+        var direct=plan.next(reserve,Map.of(planks,2),27,true);
+        ok(direct.take.equals(Map.of(planks,2))&&direct.cargo.equals(Map.of(planks,2)),"reserved");
+        var mult=plan.next(Map.of(stone,4000),Map.of(stone,4000),27,true);
+        ok(mult.cargo.get(stone)==27*64&&mult.slots==27,"multi-trip");
+        ok(plan.next(Map.of("minecraft:iron_block",1),Map.of(),27,true).cargo.isEmpty(),"compression cycle");
+        var loops=plan.next(Map.of("minecraft:iron_bars",160),Map.of("minecraft:iron_ingot",9),27,true);
+        ok(loops.cargo.get("minecraft:iron_bars")==16,"partially stocked cycle");
+        ok(!Catalog.emptyBox(Catalog.pack(new ItemStack(Items.SHULKER_BOX),Map.of(stone,1))),"packed box is not empty");
+        reject(()->Catalog.pack(new ItemStack(Items.SHULKER_BOX),Map.of(stone,27*64+1)));
+        var exact=Catalog.pack(new ItemStack(Items.SHULKER_BOX),Map.of(stone,27*64));
+        ok(exact.get(DataComponents.CONTAINER).nonEmptyItemCopyStream().count()==27,"all 27 slots");
+        ok(plan.next(Map.of(piston,1),raw,27,false).cargo.isEmpty(),"no craft");
+        ok(plan.next(Map.of("minecraft:shulker_box",1),Map.of("minecraft:shulker_box",1),27,true).cargo.isEmpty(),"no nesting");
+        var extra=plan.next(Map.of(planks,5),Map.of(wood,2),27,true);
+        ok(extra.surplus.equals(Map.of(planks,3)),"surplus");
+        var source=new SimpleContainer(5);var bot=new SimpleContainer(1);
+        source.setItem(0,new ItemStack(Items.BLUE_SHULKER_BOX));source.setItem(1,new ItemStack(Items.OAK_LOG,2));
+        var wh=new Warehouse();wh.index(source,true);
+        var carrier=new Warehouse.Cell(bot,0);
+        var packed=wh.stage(extra,carrier);
+        ok(!source.getItem(0).isEmpty()&&bot.isEmpty(),"staged only");
+        wh.commit();
+        ok(wh.stock.get(wood)==2&&!bot.isEmpty()&&packed.getItem()==Items.BLUE_SHULKER_BOX,"commit");
+        ok(source.countItem(Items.OAK_PLANKS)==3&&source.countItem(Items.OAK_LOG)==0,"resource conservation");
+        ok(packed.get(DataComponents.CONTAINER).copyOne().getCount()==5,"shulker contents");
+        var target=new SimpleContainer(new ItemStack(Items.DIRT));
+        ok(!Warehouse.deliver(carrier,packed,target,1)&&!bot.isEmpty(),"full destination");
+        target.clearContent();
+        ok(Warehouse.deliver(carrier,packed,target,1)&&bot.isEmpty(),"delivery");
+        reject(()->Warehouse.deliver(carrier,packed,target,1));
+        var tx=new Warehouse();
+        tx.write(new Warehouse.Cell(source,2),new ItemStack(Items.STONE));
+        source.setItem(2,new ItemStack(Items.SAND));
+        reject(tx::commit);
+        ok(source.getItem(2).getItem()==Items.SAND,"concurrency");
+    }
+    static void api() throws Exception {
+        var cfg=new Settings();cfg.bridge=true;cfg.key="session-only-test-value";cfg.model="local-test";
+        var demand=Map.of(stone,200,piston,4);
+        var json="{\"only\":[\"minecraft:piston\"],\"counts\":{\"minecraft:piston\":2},\"workers\":[\"BC_02\"]}";
+        ok(!cfg.signature().contains(cfg.key),"secret on disk");
+        for(int i=1;i<=32;i++){
+            var total=new HashMap<String,Integer>();
+            for(int k=1;k<=i;k++){
+                var share=Settings.share(demand,k+"/"+i);
+                share.forEach((id,n)->Planner.add(total,id,n));
+            }
+            ok(total.equals(demand),"client sharding "+i);
+        }
+        reject(()->Settings.share(demand,"0/3"));
+        reject(()->Settings.share(demand,"9/3"));
+        reject(()->Model.decide(cfg,demand,json.replace(":2}",":5}")));
+        reject(()->Model.decide(cfg,demand,json.replace("BC_02","Unknown")));
+        reject(()->Model.decide(cfg,demand,"{\"command\":\"test\"}"));
+        reject(()->Model.endpoint("http://example.org/api"));
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/v1/chat/completions",exchange->{
+            try(exchange){
+                String data=new String(exchange.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+                if(!data.contains(piston)||data.contains(cfg.key)||!exchange.getRequestHeaders().getFirst("Authorization").equals("Bearer "+cfg.key)){
+                    exchange.sendResponseHeaders(400,-1);return;
+                }
+                var body=BoxCrew.JSON.toJson(Map.of("choices",List.of(Map.of("message",Map.of("content",json))))).getBytes();
+                exchange.sendResponseHeaders(200,body.length);exchange.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        try{
+            cfg.api="http://127.0.0.1:"+server.getAddress().getPort()+"/v1/chat/completions";
+            var decision=Model.decide(cfg,demand,Model.call(cfg,demand).join());
+            ok(decision.bots().equals(List.of("BC_02"))&&decision.demand().equals(Map.of(piston,2)),"local API");
+            var wire=new BoxCrew.Message("run",decision);
+            ok(BoxCrew.JSON.fromJson(BoxCrew.JSON.toJson(wire),BoxCrew.Message.class).equals(wire),"wire roundtrip");
+        }finally{server.stop(0);}
+    }
+    public static void main(String[] args) throws Exception {
+        SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();
+        api();
+        var access=RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        try(var resources=new MultiPackResourceManager(PackType.SERVER_DATA,List.of(ServerPacksSource.createVanillaPackSource()))){
+            for(var entry:TagLoader.loadTagsForExistingRegistries(resources,access))entry.apply();
+            var lookup=net.minecraft.data.registries.VanillaRegistries.createLookup();
+            for(var entry:BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup))entry.apply();
+            var rm=new Recipes(lookup,resources);
+            var book=Catalog.fromManager(rm,FeatureFlags.DEFAULT_FLAGS);
+            System.out.println("Server craft outputs = "+book.size());
+            testPlanner(book,rm);
+            try(var fs=FileSystems.newFileSystem(Path.of(SharedConstants.class.getProtectionDomain().getCodeSource().getLocation().toURI()))){
+                var local=Catalog.read(fs.getPath("/data/minecraft/recipe"));
+                System.out.println("Local craft outputs = "+local.size());testPlanner(local,rm);
+            }
+        }
+        if(args.length>0&&Files.isDirectory(Path.of(args[0]))){
+            int files=0,regions=0;
+            try(var paths=Files.walk(Path.of(args[0]))){
+                for(var f:paths.filter(p->p.toString().endsWith(".litematic")).toList()){
+                    var root=NbtIo.readCompressed(f,NbtAccounter.create(512L<<20));
+                    var areas=root.getCompoundOrEmpty("Regions");
+                    ok(!areas.keySet().isEmpty(),"missing regions");
+                    for(String name:areas.keySet()){
+                        var region=areas.getCompoundOrEmpty(name);
+                        ok(!region.getListOrEmpty("BlockStatePalette").isEmpty()&&region.getLongArray("BlockStates").isPresent(),"region");
+                        regions++;
+                    }
+                    files++;
+                }
+            }
+            System.out.println("Local Litematic NBT structure = "+files+" files / "+regions+" regions");
+        }
+        System.out.println("PASS "+count+" checks");
+    }
+}
