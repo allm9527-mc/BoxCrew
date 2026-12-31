@@ -2,7 +2,7 @@ package boxcrew;
 
 import java.nio.file.*;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
+
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -19,7 +19,49 @@ public final class Client implements ClientModInitializer {
     static String signature="",status="选择投影后生成清单",details="";
     static LocalRun run;
     static volatile int generation;
-    static boolean busy;
+    static boolean busy,hub,ready;
+    static int connectedTicks;
+    static String service="未连接",pending="";
+    static List<String> features=List.of();
+    static void scan(){
+        world();
+        if(!ClientPlayNetworking.canSend(BoxCrew.HubWire.ID)){
+            service=ClientPlayNetworking.canSend(BoxCrew.Wire.ID)?"仅支持旧版配送":"没有发现 BoxCrew 调度接口";return;
+        }
+        service="查询服务器能力…";
+        ClientPlayNetworking.send(new BoxCrew.HubWire(BoxCrew.JSON.toJson(new Hub.Request("hello",0,"",null))));
+    }
+    static void accept(Order selected,String source){
+        selected.validate(cfg.bridge);
+        plan=selected;signature=cfg.signature();
+        var lines=new StringBuilder(source+"清单 · "+plan.demand().size()+" 种 / "+
+            plan.demand().values().stream().mapToLong(n->n).sum()+" 件 · "+(plan.craft()?"允许合成":"仅现货")+"\n");
+        lines.append(cfg.bridge?"假人 "+plan.bots():"使用当前账号").append(" · 送往 ").append(cfg.dest.isBlank()?"本人背包":cfg.dest).append('\n');
+        plan.demand().forEach((k,n)->lines.append(Catalog.item(k).getDefaultInstance().getHoverName().getString()).append(" × ").append(n).append("  ").append(k).append('\n'));
+        message(lines.toString());
+    }
+    static void remote(String data){
+        try{
+            var r=BoxCrew.JSON.fromJson(data,Hub.Reply.class);
+            if(r.type().equals("hello")){
+                hub=!r.features().isEmpty();service=hub?"BoxCrew "+r.text():r.text();
+                ready=r.ready();features=List.copyOf(r.features());
+                if(mc().screen instanceof Panel p&&p.tab==2)p.refresh();return;
+            }
+            if(r.id()!=generation||!busy)return;
+            ready=r.ready();
+            if(r.type().equals("step")){message("服务端 · "+r.text());return;}
+            busy=false;
+            if(!r.type().equals("plan")){message("调度失败 · "+r.text());return;}
+            if(!pending.equals(cfg.signature())){message("设置已变动，请重新生成");return;}
+            var o=r.order();var base=cfg.order(ContextData.demand,cfg.workers(),true);
+            if(!base.area().equals(o.area())||!base.table().equals(o.table())||!base.dest().equals(o.dest())
+                ||!base.bots().containsAll(o.bots())||o.machines()!=base.machines()||o.craft()&&!base.craft()
+                ||o.demand().entrySet().stream().anyMatch(e->e.getValue()>base.demand().getOrDefault(e.getKey(),0)))
+                throw new IllegalArgumentException("服务器返回的清单超出本次请求范围");
+            accept(o,r.text());
+        }catch(Exception e){plan=null;busy=false;message("调度响应无效，请核对清单");}
+    }
     static Minecraft mc(){return Minecraft.getInstance();}
     static void message(String text){
         status=text.lines().findFirst().orElse("");
@@ -60,24 +102,18 @@ public final class Client implements ClientModInitializer {
                 if(!FabricLoader.getInstance().isModLoaded("litematica"))throw new IllegalArgumentException("客户端需要 Litematica");
                 var items=Projection.load(cfg.file);
                 ContextData.demand=Map.copyOf(items);
-                if(model)message("已读取 "+items.size()+" 种材料 · 模型调度中…");
-                var future=model?Model.call(cfg,items):CompletableFuture.completedFuture("{}");
-                future.whenComplete((result,err)->mc().execute(()->{
-                    if(id!=generation)return;
+                var original=cfg.order(items,cfg.workers(),true);original.validate(cfg.bridge);
+                if(hub&&ClientPlayNetworking.canSend(BoxCrew.HubWire.ID)){
+                    var req=new Hub.Request(model?"agent":"plan",id,model?cfg.prompt:"",original);
+                    String json=BoxCrew.JSON.toJson(req);
+                    if(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>29000)throw new IllegalArgumentException("请分批提交");
+                    pending=snapshot;message("已提交 "+items.size()+" 种材料 · 等待服务端");
+                    ClientPlayNetworking.send(new BoxCrew.HubWire(json));
+                }else{
                     busy=false;
-                    if(!snapshot.equals(cfg.signature())){message("设置已变动，请重新生成");return;}
-                    if(err!=null){message("调度失败 · "+(err.getCause()==null?"请求失败":err.getCause().getMessage()));return;}
-                    try{
-                        var selected=Model.decide(cfg,items,result);
-                        selected.validate(cfg.bridge);
-                        plan=selected;signature=snapshot;
-                        var lines=new StringBuilder((model?"模型":"本地")+"清单 · "+plan.demand().size()+" 种 / "+
-                            plan.demand().values().stream().mapToLong(n->n).sum()+" 件 · "+(plan.craft()?"允许合成":"仅现货")+"\n");
-                        lines.append(cfg.bridge?"假人 "+plan.bots():"使用当前账号").append(" · 送往 ").append(cfg.dest.isBlank()?"本人背包":cfg.dest).append('\n');
-                        plan.demand().forEach((k,n)->lines.append(Catalog.item(k).getDefaultInstance().getHoverName().getString()).append(" × ").append(n).append("  ").append(k).append('\n'));
-                        message(lines.toString());
-                    }catch(Exception e){plan=null;message("无法生成 · "+(model?"请核查设置或模型返回的 ID 和数量":Bridge.error(e)));}
-                }));
+                    if(model)throw new IllegalArgumentException("本服未开放模型调度，请在服务接口页重新检测");
+                    accept(original,"本地");
+                }
             }catch(Exception e){busy=false;fail(e);}
             catch(LinkageError e){busy=false;message("Litematica 或 MaLiLib 版本不兼容");}
         });
@@ -120,14 +156,18 @@ public final class Client implements ClientModInitializer {
             if(pkt.data().startsWith("已开始 · "))plan=null;
             message(pkt.data());
         });
+        ClientPlayNetworking.registerGlobalReceiver(BoxCrew.HubWire.ID,(pkt,ctx)->remote(pkt.data()));
+        ClientPlayConnectionEvents.JOIN.register((c,s,m)->{connectedTicks=0;service="正在检测服务器…";});
         ClientPlayConnectionEvents.DISCONNECT.register((c,m)->{
             if(run!=null)run.end();
             Stations.clear();ContextData.reset();
-            cfg.mcp=false;cfg.code=false;
+            hub=false;ready=false;features=List.of();service="未连接";connectedTicks=0;
             generation++;busy=false;run=null;plan=null;status="请生成新任务";details="";
         });
         ClientTickEvents.END_CLIENT_TICK.register(m->{
             if(m.player==null)return;
+            if(++connectedTicks==4||connectedTicks==50&&!hub)scan();
+            if(connectedTicks%400==0&&hub&&!busy)scan();
             if(m.player.tickCount%5==0)Stations.update(m);
             while(stopKey.consumeClick())stop();
             while(open.consumeClick())if(m.screen==null&&run==null)m.setScreen(new Panel(null));

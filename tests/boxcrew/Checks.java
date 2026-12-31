@@ -156,11 +156,57 @@ public final class Checks {
             }
         }finally{Files.deleteIfExists(file);Files.deleteIfExists(dir);}
     }
+    static String mock(String api,String key,Map<String,Integer> list,boxcrew.mcp.ModelTools mcp){
+        var cfg=new Provider.Config(api.replace("/chat/completions",""),"mock",key,2,true,false);
+        var out=new Provider.Output(){public void step(String s){}public void delta(String s){}};
+        var messages=new ArrayList<Object>();messages.add(Map.of("role","user","content",BoxCrew.JSON.toJson(list)));
+        return Provider.run(cfg,messages,mcp==null?null:new Provider.Tools(){
+            public List<Object> functions(){return mcp.functions();}
+            public void append(com.google.gson.JsonArray requests,List<Object> history){mcp.append(requests,history);}
+        },new Provider.Stop(),out);
+    }
+    static void providerChecks() throws Exception {
+        var mockKey=UUID.randomUUID().toString();
+        var cfg=new Provider.Config("https://example.org/v1","box-1",mockKey,2,true,true);
+        var data=BoxCrew.JSON.toJsonTree(cfg.visible()).getAsJsonObject();
+        ok(!data.has("key")&&!data.toString().contains(mockKey)&&!cfg.toString().contains(mockKey),"provider key is write-only");
+        data.addProperty("base","https://example.org/v1/chat/completions");
+        ok(cfg.update(data).equals(cfg),"same API keeps saved key");
+        data.addProperty("clear",true);
+        ok(!cfg.update(data).ready(),"explicit key removal");
+        data.remove("clear");
+        data.addProperty("base","https://other.example.org/v1");
+        ok(cfg.update(data).key().isEmpty(),"different provider never inherits saved key");
+        data.addProperty("base","http://127.0.0.1:8080/v1/models");
+        ok(cfg.update(data).ready()&&cfg.update(data).base().equals("http://127.0.0.1:8080/v1"),"loopback list URL");
+        data.addProperty("parallel",7);reject(()->cfg.update(data));data.addProperty("parallel",2);
+        for(String bad:List.of("http://example.org/","https://a:b@example.org/v1","https://example.org/v1?q=1","https://example.org/v1/../v2")){
+            data.addProperty("base",bad);reject(()->cfg.update(data));
+        }
+        var stream="""
+            : heartbeat
+            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","function":{"name":"warehouse_","arguments":"{"}}]}}]}
+
+            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"state","arguments":"}"}}]}}]}
+
+            data: [DONE]
+            """;
+        var answer=new StringBuilder();
+        var out=new Provider.Output(){public void step(String s){} public void delta(String s){answer.append(s);}};
+        var stop=new Provider.Stop();
+        var result=Provider.stream(new java.io.ByteArrayInputStream(stream.getBytes(java.nio.charset.StandardCharsets.UTF_8)),stop,out);
+        var f=result.getAsJsonArray("tool_calls").get(0).getAsJsonObject().getAsJsonObject("function");
+        ok(f.get("name").getAsString().equals("warehouse_state")&&f.get("arguments").getAsString().equals("{}")&&answer.isEmpty(),"SSE tool fragments");
+        try{Provider.stream(java.io.InputStream.nullInputStream(),stop,out);throw new AssertionError("incomplete SSE accepted");}
+        catch(Provider.Problem expected){count++;}
+        stop.stop();reject(stop::check);
+    }
     static void api() throws Exception {
-        var cfg=new Settings();cfg.bridge=true;cfg.key="session-only-test-value";cfg.model="local-test";
+        providerChecks();
+        var cfg=new Settings();cfg.bridge=true;String testKey="session-only-test-value";
         var demand=Map.of(stone,200,piston,4);
         var json="{\"only\":[\"minecraft:piston\"],\"counts\":{\"minecraft:piston\":2},\"workers\":[\"BC_02\"]}";
-        ok(!cfg.signature().contains(cfg.key),"secret on disk");
+        ok(!cfg.signature().contains(testKey),"secret on disk");
         for(int i=1;i<=32;i++){
             var total=new HashMap<String,Integer>();
             for(int k=1;k<=i;k++){
@@ -179,7 +225,7 @@ public final class Checks {
         server.createContext("/v1/chat/completions",exchange->{
             try(exchange){
                 String data=new String(exchange.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
-                if(!data.contains(piston)||data.contains(cfg.key)||!exchange.getRequestHeaders().getFirst("Authorization").equals("Bearer "+cfg.key)){
+                if(!data.contains(piston)||data.contains(testKey)||!exchange.getRequestHeaders().getFirst("Authorization").equals("Bearer "+testKey)){
                     exchange.sendResponseHeaders(400,-1);return;
                 }
                 var body=BoxCrew.JSON.toJson(Map.of("choices",List.of(Map.of("message",Map.of("content",json))))).getBytes();
@@ -188,16 +234,15 @@ public final class Checks {
         });
         server.start();
         try{
-            cfg.api="http://127.0.0.1:"+server.getAddress().getPort()+"/v1/chat/completions";
-            var decision=Model.decide(cfg,demand,Model.call(cfg,demand).join());
+            String api="http://127.0.0.1:"+server.getAddress().getPort()+"/v1/chat/completions";
+            var decision=Model.decide(cfg,demand,mock(api,testKey,demand,null));
             ok(decision.bots().equals(List.of("BC_02"))&&decision.demand().equals(Map.of(piston,2)),"local API");
             var wire=new BoxCrew.Message("run",decision);
             ok(BoxCrew.JSON.fromJson(BoxCrew.JSON.toJson(wire),BoxCrew.Message.class).equals(wire),"wire roundtrip");
         }finally{server.stop(0);}
     }
     static void mcp(Path mods) throws Exception {
-        var cfg=new Settings();cfg.model="mock";cfg.mcp=true;cfg.code=true;
-        cfg.key="only-for-loopback";
+        var cfg=new Settings();String testKey="only-for-loopback";
         var state=BoxCrew.JSON.toJson(Map.of("created",System.currentTimeMillis(),"materials",Map.of(piston,4),
             "lastClientScan",Map.of("stock",Map.of(stone,16),"time",0,"containers",1,"emptyBoxes",1)));
         var endpoint=new boxcrew.mcp.McpServer(mods,()->state,true);
@@ -217,14 +262,14 @@ public final class Checks {
         log.clear();
         client.append(call.apply("read_method",method),log);
         ok(log.getLast().toString().contains("clearElements"),"real MaLiLib bytecode");
-        ok(!cfg.signature().contains(cfg.key)&&!cfg.signature().contains("mcp"),"session-only MCP consent");
+        ok(!cfg.signature().contains(testKey)&&!cfg.signature().contains("mcp"),"session-only MCP consent");
         var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         var requests=new java.util.concurrent.atomic.AtomicInteger();
         server.createContext("/v1/chat/completions",x->{
             try(x){
                 String body=new String(x.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
                 int n=requests.incrementAndGet();
-                if(!body.contains("tools")||body.contains(cfg.key)||(n==2&&!body.contains("minecraft:cobblestone=16"))||
+                if(!body.contains("tools")||body.contains(testKey)||(n==2&&!body.contains("minecraft:cobblestone=16"))||
                     (n==3&&!body.contains("clearElements"))){x.sendResponseHeaders(400,-1);return;}
                 Object response=switch(n){
                     case 1-> Map.of("tool_calls",call.apply("warehouse_state",Map.of("section","lastClientScan")));
@@ -237,8 +282,8 @@ public final class Checks {
         });
         server.start();
         try{
-            cfg.api="http://127.0.0.1:"+server.getAddress().getPort()+"/v1/chat/completions";
-            String result=Model.request(cfg,Map.of(piston,4),client,Client.generation).join();
+            String api="http://127.0.0.1:"+server.getAddress().getPort()+"/v1/chat/completions";
+            String result=mock(api,testKey,Map.of(piston,4),client);
             ok(result.equals("{}")&&requests.get()==3,"two MCP tool calls plus final model response");
         }finally{server.stop(0);}
     }

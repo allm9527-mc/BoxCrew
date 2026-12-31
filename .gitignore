@@ -16,3 +16,6 @@
 .env.*
 boxcrew.json
 boxcrew-allow.json
+boxcrew-web/
+*.p12
+*.local.json

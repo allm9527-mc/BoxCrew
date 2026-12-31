@@ -63,7 +63,7 @@ final class Access {
         try{
             return Arrays.stream(BoxCrew.JSON.fromJson(Files.readString(file),Grant[].class))
                 .filter(g->uuid.toString().equalsIgnoreCase(g.uuid())).toList();
-        }catch(Exception e){throw new IllegalStateException("旧版仓区规则无法读取，请联系服主或使用 /boxcrew grant");}
+        }catch(Exception e){throw new IllegalStateException("旧版仓区规则无法读取，请联系服主或在管理台重新授权");}
     }
     static boolean operator(MinecraftServer s,NameAndId user){
         return (!s.isDedicatedServer()&&s.isSingleplayerOwner(user))||s.getPlayerList().getOps().get(user)!=null;
@@ -93,7 +93,7 @@ final class Access {
             String world=player.level().dimension().identifier().toString();
             for(var grant:legacy(uuid))if(grant.matches(uuid,world,order))return;
         }
-        throw new IllegalArgumentException("本次任务未获授权。请让 OP 输入 /boxcrew grant "+player.nameAndId().name());
+        throw new IllegalArgumentException("本次任务未获授权。请联系服主在 Web 管理台授权");
     }
     static void register(){
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,selection)->{
@@ -102,7 +102,7 @@ final class Access {
             for(String verb:List.of("status","grant","revoke","reset")){
                 var cmd=literal(verb);
                 if(verb.equals("status"))cmd.executes(ctx->run(ctx,verb,false,false));
-                else cmd.requires(Access::admin);
+                else cmd.requires(src->admin(src)&&!src.getServer().isDedicatedServer());
                 var name=argument("player",StringArgumentType.word()).requires(Access::admin)
                     .suggests((ctx,b)->{
                         var server=ctx.getSource().getServer();
@@ -145,76 +145,59 @@ final class Access {
         int n=legacy(user.id()).size();
         return n==0?"未授权":"旧版限定仓区（"+n+" 条）";
     }
-    static MutableComponent button(String label,String command){
-        return Component.literal(" ["+label+"]").withStyle(s->s.withColor(ChatFormatting.AQUA)
-            .withClickEvent(new ClickEvent.SuggestCommand("/boxcrew "+command)));
-    }
     static void reply(CommandSourceStack src,String text){
         src.sendSuccess(()->Component.literal("[BoxCrew] "+text),false);
     }
-    static int run(CommandContext<CommandSourceStack> ctx,String verb,boolean target,boolean machines){
-        var src=ctx.getSource();
-        var server=src.getServer();
-        try{
-            boolean manage=admin(src);
-            if(!manage&&(target||!Set.of("menu","status").contains(verb)))throw new IllegalArgumentException("需要 OP 管理权限");
-            var entries=read(path(server));
-            if(verb.equals("list")){
-                reply(src,"当前世界的命令记录 "+entries.size()+" 条，OP 权限自动识别。");
-                for(var row:entries.values()){
-                    var line=Component.literal(row.name()+" · "+row.mode().label+" · "+row.uuid());
-                    line.append(row.mode()==Mode.DENY?button("授权","grant "+row.uuid()):button("撤销","revoke "+row.uuid()));
-                    src.sendSuccess(()->line,false);
-                }
-                return 1;
-            }
-            if(!target){
-                if(src.getPlayer()!=null){
-                    var self=src.getPlayer().nameAndId();
-                    reply(src,self.name()+" · "+describe(server,entries,self));
-                }else reply(src,"管理授权请使用 /boxcrew grant 玩家名 或 /boxcrew revoke 玩家名");
-                if(verb.equals("menu")&&manage){
-                    var menu=Component.literal("点击填入聊天框，按 Tab 补全玩家名，回车确认。")
-                        .append(button("授权","grant ")).append(button("撤销","revoke "))
-                        .append(button("查询","status ")).append(button("列表","list"));
-                    src.sendSuccess(()->menu,false);
-                    reply(src,"grant 默认开放全服普通仓储。加 machines 可用设备。reset 恢复旧仓区规则。");
-                }
-                return 1;
-            }
-            var user=resolve(server,entries,StringArgumentType.getString(ctx,"player"));
-            if(verb.equals("status")){
-                reply(src,user.name()+" · "+describe(server,entries,user));
-                return 1;
-            }
-            if(operator(server,user))throw new IllegalArgumentException("该玩家可直接使用。撤销 OP 账号的使用权需先 /deop，再执行 /boxcrew revoke");
-            if(!user.name().matches("[A-Za-z0-9_]{1,16}"))throw new IllegalArgumentException("玩家名无效");
-            var previous=entries.get(user.id());
-            String result;
-            if(verb.equals("reset")){
-                entries.remove(user.id());
-                result="已清除命令记录，当前权限为"+describe(server,entries,user);
-            }else{
-                Mode mode=verb.equals("revoke")?Mode.DENY:machines?Mode.MACHINES:Mode.STORAGE;
-                entries.put(user.id(),new Entry(user.id(),user.name(),mode));
-                result=mode==Mode.DENY?"已撤销 BoxCrew 权限，旧仓区规则已停用":"已授权全服"+mode.label+"，不含管理权限";
-            }
-            if(!Objects.equals(previous,entries.get(user.id()))){
-                save(path(server),entries);
-                var job=Bridge.jobs.remove(user.id());
-                if(job!=null){
-                    result+="。权限变化，任务已停止"+job.retained();
-                    Bridge.tell(job.owner,result);
-                }
-            }
-            var player=server.getPlayerList().getPlayer(user.id());
-            if(player!=null)player.sendSystemMessage(Component.literal("[BoxCrew] "+result));
-            var report=Component.literal("[BoxCrew] "+user.name()+" · "+result);
-            src.sendSuccess(()->report,true);
-            return 1;
-        }catch(RuntimeException e){
-            src.sendFailure(Component.literal("[BoxCrew] "+Bridge.error(e)));
-            return 0;
+    static String update(MinecraftServer server,String who,String level){
+        var entries=read(path(server));
+        var user=resolve(server,entries,who);
+        String verb=switch(level){case "DEFAULT"->"reset";case "DENY"->"revoke";case "STORAGE","MACHINES"->"grant";default-> throw new IllegalArgumentException("未知授权");};
+        boolean machines=level.equals("MACHINES");
+            if(operator(server,user))throw new IllegalArgumentException("该玩家可直接使用。撤销 OP 账号的使用权需先 /deop，再到管理台撤销");
+        if(!user.name().matches("[A-Za-z0-9_]{1,16}"))throw new IllegalArgumentException("玩家名无效");
+        var previous=entries.get(user.id());
+        String result;
+        if(verb.equals("reset")){
+            entries.remove(user.id());
+            result="已清除命令记录，当前权限为"+describe(server,entries,user);
+        }else{
+            Mode mode=verb.equals("revoke")?Mode.DENY:machines?Mode.MACHINES:Mode.STORAGE;
+            entries.put(user.id(),new Entry(user.id(),user.name(),mode));
+            result=mode==Mode.DENY?"已撤销 BoxCrew 权限，旧仓区规则已停用":"已授权全服"+mode.label+"，不含管理权限";
         }
+        if(!Objects.equals(previous,entries.get(user.id()))){
+            save(path(server),entries);
+            Hub.abort(user.id(),"管理员调整了权限");
+            var job=Bridge.jobs.remove(user.id());
+            if(job!=null){
+                result+="。权限变化，任务已停止"+job.retained();
+                Bridge.tell(job.owner,result);
+            }
+        }
+        var player=server.getPlayerList().getPlayer(user.id());
+        if(player!=null)player.sendSystemMessage(Component.literal("[BoxCrew] "+result));
+
+        return user.name()+" · "+result;
+    }
+    static int run(CommandContext<CommandSourceStack> ctx,String verb,boolean target,boolean machines){
+        var src=ctx.getSource();var server=src.getServer();
+        try{
+            if((target||verb.equals("list"))&&!admin(src))throw new IllegalArgumentException("需要管理权限");
+            if(server.isDedicatedServer()&&target&&!verb.equals("status"))throw new IllegalArgumentException("授权已迁移到 BoxCrew Web 管理台");
+            if(verb.equals("list")){
+                for(var e:read(path(server)).values())reply(src,e.name()+" · "+e.mode().label);
+                return 1;
+            }
+            if(!target||verb.equals("status")){
+                var entries=read(path(server));
+                var user=target?resolve(server,entries,StringArgumentType.getString(ctx,"player")):src.getPlayer()==null?null:src.getPlayer().nameAndId();
+                if(user!=null)reply(src,user.name()+" · "+describe(server,entries,user));
+                if(admin(src))reply(src,server.isDedicatedServer()?"授权请使用 Web 管理台的「玩家权限」。":"局域网可用 /boxcrew grant 或 revoke");
+                return 1;
+            }
+            String mode=switch(verb){case "reset"->"DEFAULT";case "revoke"->"DENY";default->machines?"MACHINES":"STORAGE";};
+            reply(src,update(server,StringArgumentType.getString(ctx,"player"),mode));
+            return 1;
+        }catch(Exception e){src.sendFailure(Component.literal("[BoxCrew] "+Bridge.error(e)));return 0;}
     }
 }

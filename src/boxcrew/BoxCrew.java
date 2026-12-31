@@ -14,9 +14,20 @@ public final class BoxCrew implements ModInitializer {
         static final Type<Wire> ID=new Type<>(Identifier.fromNamespaceAndPath("boxcrew","dispatch_v1"));
         public Type<Wire> type(){return ID;}
     }
+    record HubWire(String data) implements CustomPacketPayload {
+        static final Type<HubWire> ID=new Type<>(Identifier.fromNamespaceAndPath("boxcrew","hub_v1"));
+        public Type<HubWire> type(){return ID;}
+    }
     record Message(String op,Order order){}
     @Override public void onInitialize(){
         Access.register();
+        var hub=ByteBufCodecs.stringUtf8(30000).map(HubWire::new,HubWire::data);
+        PayloadTypeRegistry.serverboundPlay().register(HubWire.ID,hub);
+        PayloadTypeRegistry.clientboundPlay().register(HubWire.ID,hub);
+        ServerPlayNetworking.registerGlobalReceiver(HubWire.ID,(wire,ctx)->Hub.receive(ctx.player(),wire.data()));
+        ServerLifecycleEvents.SERVER_STARTED.register(Hub::start);
+        ServerLifecycleEvents.SERVER_STOPPING.register(s->{if(Hub.current!=null)Hub.current.close();});
+        ServerPlayConnectionEvents.DISCONNECT.register((handler,s)->Hub.disconnect(handler.player));
         var codec=ByteBufCodecs.stringUtf8(30000).map(Wire::new,Wire::data);
         PayloadTypeRegistry.serverboundPlay().register(Wire.ID,codec);
         PayloadTypeRegistry.clientboundPlay().register(Wire.ID,codec);

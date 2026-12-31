@@ -5,13 +5,11 @@ import java.util.*;
 import net.fabricmc.loader.api.FabricLoader;
 
 final class Settings {
-    String api="",model="",file="",area="",table="",dest="",pad="",bots="BC_01,BC_02";
+    String file="",area="",table="",dest="",pad="",bots="BC_01,BC_02";
     String prompt="备齐整个投影，优先处理红石元件，缺少的材料尽量合成。";
     boolean bridge=false,craft=true,machines=false;
     String part="1/1";
     boolean track=true,highlight=true;
-    transient volatile boolean mcp=false,code=false;
-    transient String key="";
     static Path path(){return FabricLoader.getInstance().getConfigDir().resolve("boxcrew.json");}
     static Path root(){return FabricLoader.getInstance().getGameDir().resolve("schematics").toAbsolutePath().normalize();}
     static Settings load(){

@@ -21,6 +21,7 @@ final class Bridge {
     static void clear(){jobs.clear();last.clear();reload();}
     static void check(boolean ok,String msg){if(!ok)throw new IllegalArgumentException(msg);}
     static void tell(ServerPlayer p,String msg){
+        Hub.progress(p,msg);
         if(ServerPlayNetworking.canSend(p,BoxCrew.Wire.ID))
             ServerPlayNetworking.send(p,new BoxCrew.Wire(msg.substring(0,Math.min(msg.length(),28000))));
     }
@@ -30,12 +31,14 @@ final class Bridge {
             UUID uuid=p.getUUID();
             var request=BoxCrew.JSON.fromJson(data,BoxCrew.Message.class);
             if("stop".equals(request.op())){
+                Hub.abort(uuid,"玩家停止了调度");
                 var job=jobs.remove(uuid);
                 tell(p,"已停止"+(job==null?"":job.retained()));return;
             }
             int tick=p.level().getServer().getTickCount();
             check(tick-last.getOrDefault(uuid,-1000)>=10,"请间隔半秒再试");
             last.put(uuid,tick);
+            check(Hub.current==null||!Hub.current.requests.containsKey(uuid),"等待模型调度完成");
             check(!jobs.containsKey(uuid),"已有任务运行中");
             check(!p.isSpectator() && p.isAlive(),"请退出旁观模式");
             var order=request.order();
@@ -46,6 +49,7 @@ final class Bridge {
             if("inspect".equals(request.op())){tell(p,summary);return;}
             check("run".equals(request.op()),"任务类型无效");
             check(job.ready,"没有可发运的货物或空盒，请先盘点");
+            Hub.track(p,order,summary);
             jobs.put(uuid,job);
             tell(p,"已开始 · "+order.bots()+"\n"+summary);
         }catch(Exception e){tell(p,"未启动 · "+error(e));}

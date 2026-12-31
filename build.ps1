@@ -42,7 +42,7 @@ function Invoke-BoxCrewCompiler([string[]]$Sources,[string]$Target,[string]$Clas
     if ($LASTEXITCODE) {throw "Compilation failed ($LASTEXITCODE)"}
 }
 Invoke-BoxCrewCompiler $files $classes ($cp -join ';')
-& "$Jdk\bin\jar.exe" "-J-Djava.io.tmpdir=$Out" --create --file "$Out\boxcrew-0.3.0+26.1.2.jar" -C $classes . -C "$PSScriptRoot\resources" .
+& "$Jdk\bin\jar.exe" "-J-Djava.io.tmpdir=$Out" --create --file "$Out\boxcrew-0.4.0+26.1.2.jar" -C $classes . -C "$PSScriptRoot\resources" .
 if ($LASTEXITCODE) {throw 'Packaging failed'}
 if ($Test) {
     $testFiles = @(Get-ChildItem "$PSScriptRoot\tests" -Recurse -Filter '*.java' | ForEach-Object FullName)
@@ -54,4 +54,4 @@ if ($Test) {
         if ($LASTEXITCODE) {throw 'Tests failed'}
     } finally {Pop-Location}
 }
-Write-Output "$Out\boxcrew-0.3.0+26.1.2.jar"
+Write-Output "$Out\boxcrew-0.4.0+26.1.2.jar"

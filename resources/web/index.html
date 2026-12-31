@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BoxCrew · 服务端控制台</title><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head><body>
+<div id="toast" role="status" hidden></div>
+<main id="login" hidden>
+ <div class="gate"><div class="art"><div class="brand"><img src="/mark.svg" alt="">BoxCrew</div>
+ <svg aria-hidden="true" viewBox="0 0 460 345" class="scene">
+ <defs>
+  <pattern id="grid" width="76" height="42" patternUnits="userSpaceOnUse"><path d="M0 21 38 0l38 21-38 21z" fill="none" stroke="#364550" stroke-width=".85"/></pattern>
+  <g id="box" stroke="#111a22" stroke-width="2.4" stroke-linejoin="round"><path fill="#9eb1be" d="m0 0 38-21 38 21-38 21z"/><path fill="#495f70" d="m0 0 38 21v43L0 43z"/><path fill="#6b8798" d="M38 21 76 0v43L38 64z"/><path fill="none" d="M0 12 38 33l38-21M18-10 57 11v17"/><path stroke="#e9edf0" stroke-width="4" d="m8 26 14 8"/></g>
+  <g id="cargo" stroke="#201e1c" stroke-width="2.5" stroke-linejoin="round"><path fill="#ffce80" d="m0 0 38-21 38 21-38 21z"/><path fill="#cc7629" d="m0 0 38 21v43L0 43z"/><path fill="#fbb452" d="M38 21 76 0v43L38 64z"/><path fill="none" d="M0 12 38 33l38-21M18-10 57 11v17"/><path stroke="#fff0be" stroke-width="4" d="m8 26 14 8"/></g>
+ </defs>
+ <rect x="0" y="0" width="460" height="345" fill="url(#grid)"/>
+ <path d="m-12 182 88-49 153 84 114-63 133 73M-12 266l88-49 77 42 76-42 114 64 115-64" stroke="#65d8b1" stroke-dasharray="7 5" stroke-width="2.8" fill="none"/>
+ <g fill="#92e7c9"><circle cx="76" cy="217" r="5"/><circle cx="343" cy="154" r="5"/><circle cx="343" cy="281" r="5"/></g>
+ <use href="#box" x="77" y="90"/><use href="#box" x="115" y="111"/><use href="#box" x="77" y="47"/><use href="#box" x="305" y="174"/><use href="#box" x="343" y="195"/><use href="#box" x="343" y="152"/>
+ <g transform="translate(184 121) scale(1.25)"><use href="#cargo"/><path d="M38-66v31m-11-11 11 11 11-11" stroke="#ffca7b" fill="none" stroke-width="3.5"/></g>
+ <use href="#cargo" x="77" y="258"/>
+ </svg><div class="tagline">SERVER CONSOLE <span> / </span> 04</div></div>
+ <form id="sign"><div class="eyebrow">管理员登录</div><h1>服务端控制台</h1><p>查看备料进度、管理玩家权限和模型接入。</p>
+ <label for="token">管理令牌</label><input id="token" type="password" autocomplete="current-password" placeholder="输入服务器生成的令牌" required maxlength="256"><button class="primary wide">进入控制台 <i data-i="arrow"></i></button>
+ <details><summary>在哪里获取管理令牌？</summary><p>在服务器的游戏目录中读取 <code>config/boxcrew-web/admin-token</code>。请使用独立的管理令牌登录，模型密钥请在登录后配置。</p></details>
+ </form></div>
+</main>
+<div id="app" hidden><aside><div class="brand"><img src="/mark.svg" alt="">BoxCrew</div><small>服务端控制台</small><nav>
+<button data-tab="home"><i data-i="home"></i>调度总览</button><button data-tab="agent"><i data-i="agent"></i>Agent 工作台</button><button data-tab="people"><i data-i="people"></i>玩家权限</button><button data-tab="settings"><i data-i="config"></i>模型配置</button></nav>
+<div class="asideFoot"><span class="mono" id="version"></span><button id="logout"><i data-i="logout"></i>退出登录</button></div></aside>
+<main id="main">
+<header><div><div class="eyebrow" id="kicker"></div><h1 id="title"></h1></div><div class="pill" id="live"><span></span>连接中</div></header>
+<section id="home">
+<div class="stats" id="stats"></div>
+<div id="tip" class="notice"><div><b>连接模型，启用统一调度</b><p>填写模型地址与密钥后，即可处理玩家和管理台的请求。</p></div><button data-go="settings">配置模型 <i data-i="arrow"></i></button></div>
+<div class="card"><div class="toolbar"><h2>任务记录</h2><div class="filters"><input id="filter" placeholder="搜索玩家或任务" aria-label="搜索任务"><select id="phase" aria-label="任务状态"><option value="">全部状态</option><option value="active">进行中</option><option value="done">已完成</option><option value="error">失败</option><option value="cancelled">已取消</option></select></div></div>
+<div class="scroll"><table><thead><tr><th>任务 / 来源</th><th>发起人</th><th>当前阶段</th><th>耗时</th><th>提交时间</th><th></th></tr></thead><tbody id="records"></tbody></table></div>
+<div class="empty" id="noJobs"><i data-i="box"></i><b>暂无匹配的任务</b><p>玩家提交清单或使用 Agent 后，进度将在这里实时显示。</p></div>
+<div class="bar foot"><small id="jobCount"></small><button data-go="agent" class="sub">打开工作台 <i data-i="arrow"></i></button></div></div>
+</section>
+<section id="agent" hidden><div class="workspace">
+<div class="card threads"><div class="bar"><b>最近请求</b><button id="new" class="sub">＋ 新建</button></div><div id="sessions"></div></div>
+<div class="card chat"><div class="bar"><h2>调度助手</h2><span class="badge ok">只读工具</span></div><div class="messages" id="messages"></div>
+<form id="send"><textarea id="prompt" maxlength="2048" rows="3" placeholder="询问假人状态、分析排队情况或规划备料…" required></textarea><div class="bar"><small>Enter 发送 · Shift + Enter 换行</small><button class="primary">发送 <i data-i="arrow"></i></button></div></form></div>
+</div><p class="note">新建请求可并发执行。助手只读取服务器状态和任务数量，游戏内的配送需玩家确认。</p></section>
+<section id="people" hidden>
+<div class="card"><div class="toolbar"><h2>访问权限</h2><div class="filters"><input id="find" aria-label="搜索玩家" placeholder="搜索玩家名或 UUID"><button id="refresh"><i data-i="refresh"></i>刷新</button></div></div>
+<div class="scroll"><table><thead><tr><th>玩家 / UUID</th><th>连接</th><th>当前权限</th><th>管理</th></tr></thead><tbody id="roster"></tbody></table></div>
+<p class="empty" id="noPlayers" hidden>没有匹配的玩家。新玩家请先上线或加入服务器白名单。</p></div>
+<div class="card pad"><h2>授权范围</h2><dl><dt>普通仓储</dt><dd>可在已加载区块内自选仓区和假人，使用箱子、木桶及潜影盒。</dd><dt>仓储与设备</dt><dd>额外允许操作机器库存，例如漏斗、熔炉和投掷器。</dd><dt>撤销</dt><dd>停用旧规则，停止当前任务。已装货的盒子会保留在假人背包。</dd><dt>恢复默认</dt><dd>重新应用限定仓区规则。没有旧规则时无权限。OP 身份由原版服务器管理。</dd></dl></div>
+</section>
+<section id="settings" hidden><form id="config" class="card pad">
+<div class="bar"><h2>模型服务</h2><span id="cfgStatus" class="badge"></span></div>
+<label for="base">API 基础地址</label><input id="base" type="url" placeholder="https://api.moonshot.cn/v1" required maxlength="512" autocomplete="off"><p class="note">兼容 Chat Completions，支持 HTTPS 或服务器本机的 HTTP 地址。更换地址时请重新填写密钥。</p>
+<label for="key">API Key</label><input type="password" id="key" autocomplete="new-password" maxlength="2048" placeholder="仅保存在服务器"><div class="bar"><small id="keyStatus"></small><label class="check"><input type="checkbox" id="clear">清除原密钥</label></div>
+<label for="model">使用模型</label><div class="line"><input id="model" placeholder="手动输入或从列表选择" maxlength="180" autocomplete="off"><button type="button" id="pull"><i data-i="refresh"></i>拉取模型列表</button></div>
+<select id="models" aria-label="可用模型列表" hidden></select>
+<hr><h2>工作流</h2><div class="switch"><div>最大并发数<p>玩家和 Web 共用队列，最多额外排队 24 个请求。</p></div><select id="parallel" aria-label="最大并发数"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
+<label class="switch"><div>实时流式响应<p>通过 SSE 接收模型输出，接口不支持时可关闭。</p></div><input type="checkbox" id="stream"></label>
+<label class="switch"><div>允许只读工具<p>模型可按权限查询材料、库存、配方或运行状态。最多 5 轮，合计 8 次工具调用。</p></div><input type="checkbox" id="tools"></label>
+<div class="end"><button class="primary">保存配置</button></div></form></section>
+</main></div>
+<dialog id="modal"><div class="bar"><h2 id="modalTitle"></h2><button id="close" aria-label="关闭">✕</button></div><div id="detail"></div></dialog></body></html>

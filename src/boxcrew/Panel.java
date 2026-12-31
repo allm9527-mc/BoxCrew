@@ -16,7 +16,7 @@ import net.minecraft.util.FormattedCharSequence;
 final class Panel extends GuiBase {
     final Settings c=Client.cfg;
     static final int MINT=0xff69f4c4, TEXT=0xffe3e5e8, FAINT=0xffb6c2ce, GOLD=0xffffcf72;
-    static final String[] TABS={"备料任务","仓库坐标","模型接口","模组联动","任务明细"};
+    static final String[] TABS={"备料任务","仓库坐标","服务接口","模组联动","任务明细"};
     int tab,page,left,w,foot;
     final List<Label> captions=new ArrayList<>();
     record Label(String text,int x,int y,int width,int color){}
@@ -27,7 +27,7 @@ final class Panel extends GuiBase {
     List<FormattedCharSequence> lines=List.of();
 
     Panel(Screen parent){
-        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.3.0");
+        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.4.0");
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void closeGui(boolean back){onClose();}
@@ -133,18 +133,11 @@ final class Panel extends GuiBase {
         hint("Baritone "+version("baritone")+"   ·   Carpet "+version("carpet"),64);
         row("箱子追踪",80);
         button(62,80,w-62,"ChestTracker "+version("chesttracker")+"   "+toggle(c.track),"仅用缓存调整开箱顺序，库存以实际开箱为准",()->{c.track=!c.track;refresh();});
-        row("模型工具",102);
-        button(62,102,w-62,"MCP 数据   "+toggle(c.mcp),"本次会话允许将模组列表、材料、库存汇总和工作台坐标发给已配置模型",()->{
-            c.mcp=!c.mcp;if(!c.mcp)c.code=false;refresh();
-        });
-        row("代码读取",124);
-        button(62,124,w-62,"模组字节码   "+toggle(c.code),"允许将已安装 JAR 的类名、签名和指令发给模型，禁止执行代码",()->{
-            if(!c.mcp)throw new IllegalArgumentException("请先启用本次会话的 MCP 数据");
-            c.code=!c.code;refresh();
-        });
+        hint("玩家端仅导出只读快照，服务端按权限获取库存与配方。",111);
+        hint("外部 MCP 客户端只会看到手动导出的记录。",128);
         button(0,147,w/2-2,"导出 MCP 快照","将当前备料数据保存至本机，供外部 MCP 客户端读取",()->{Client.world();ContextData.export();});
         btn(w/2,147,w-w/2,"清除快照",ContextData::clearExport);
-        if(foot>=192)hint("模型读取需单独开启。外部 MCP 只读取手动导出的快照。",174);
+        if(foot>=192)hint("快照 15 分钟后失效。",174);
     }
     void task(){
         row("投影文件",46);
@@ -162,22 +155,20 @@ final class Panel extends GuiBase {
             row("账号分片",114);edit(62,114,57,c.part,5,v->c.part=v);
             label("单人 1/1   ·   多人如 1/2",128,119,w-128,FAINT);
         }
-        btn(0,136,w/2-2,"生成本地清单",()->{Client.prepare(false);go(4);});
-        btn(w/2,136,w-w/2,"发送给模型",()->{Client.prepare(true);go(4);});
+        btn(0,136,w/2-2,Client.hub?"生成服务端清单":"生成本地清单",()->{Client.prepare(false);go(4);});
+        btn(w/2,136,w-w/2,"请求模型调度",()->{Client.prepare(true);go(4);});
         btn(0,158,w/2-2,"只盘点库存",()->{Client.dispatch(false);if(c.bridge)go(4);});
         btn(w/2,158,w-w/2,"确认执行",()->{Client.dispatch(true);if(c.bridge)go(4);});
         if(foot>=200)hint(c.bridge?"聊天框输入 /boxcrew 查看授权。":"执行前第 1 格放镐，清空其余背包和副手。",183);
     }
     void api(){
-        row("会话密钥",92);
-        var key=edit(62,92,w-62,c.key,2048,v->c.key=v);
-        row("完整 URL",46);edit(62,46,w-62,c.api,512,v->{if(!v.equals(c.api)){c.key="";key.setValueWrapper("");c.mcp=false;c.code=false;}c.api=v;});
-        row("模型名",69);edit(62,69,w-62,c.model,200,v->c.model=v);
-        key.addFormatter((s,i)->FormattedCharSequence.forward("*".repeat(s.length()),Style.EMPTY));
-        hint("Chat Completions 完整地址，例如",119);
-        hint("http://127.0.0.1:11434/v1/chat/completions",134);
-        hint("密钥不写入磁盘，更换地址后需重新填写。",149);
-        hint("启用 MCP 时，模型需支持 tools 函数调用。",164);
+        row("调度服务",46);label(Client.service,62,51,w-65,MINT);
+        row("模型状态",69);label(!Client.hub?"不可用":Client.ready?"服务端就绪":"待服主在 Web 管理台配置",62,74,w-65,Client.ready?MINT:GOLD);
+        hint(Client.features.contains("agent")?"已开放 · 清单校验 / 模型调度 / 盘点 / 配方 / 配送 / 取消":"进入世界后会自动检测 Fabric 服务端通道。",97);
+        hint("清单和指令提交至本服，模型凭据由服主管理。",116);
+        hint("任务明细页显示进度，确认后才会执行配送。",132);
+        btn(0,151,w/2-2,"重新检测",()->{Client.scan();refresh();});
+        btn(w/2,151,w-w/2,"查询我的权限",()->{Client.world();if(!Client.hub)throw new IllegalArgumentException("服务未连接");mc.getConnection().sendCommand("boxcrew status");onClose();});
     }
     int rows(){return Math.max(1,(foot-72)/21);}
     int logRows(){return Math.max(1,(foot-72)/11);}
