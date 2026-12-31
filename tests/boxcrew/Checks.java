@@ -89,6 +89,72 @@ public final class Checks {
         source.setItem(2,new ItemStack(Items.SAND));
         reject(tx::commit);
         ok(source.getItem(2).getItem()==Items.SAND,"concurrency");
+        var shellStock=new SimpleContainer(5);
+        var white=new ItemStack(Items.WHITE_SHULKER_BOX);
+        var standard=new ItemStack(Items.SHULKER_BOX);
+        var custom=standard.copy();
+        custom.set(DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("reserved"));
+        shellStock.setItem(0,white);shellStock.setItem(1,standard);shellStock.setItem(2,custom);
+        shellStock.setItem(3,packed.copy());
+        var lab=new Warehouse();lab.index(shellStock,true);
+        String boxId="minecraft:shulker_box";
+        ok(lab.boxes.size()==2&&lab.stock.isEmpty(),"shells separate from recipe stock");
+        ok(lab.displayStock().get(boxId)==1,"empty shells counted once");
+        ok(lab.preferShell(Map.of("minecraft:red_shulker_box",1))==null,"different dye");
+        ok(boxId.equals(lab.preferShell(Map.of(boxId,1)))&&lab.boxes.getFirst().index()==1,"match shell");
+        reject(()->lab.stageEmpty(carrier,"minecraft:white_shulker_box"));
+        var vacant=lab.stageEmpty(carrier,boxId);
+        ok(bot.isEmpty()&&!shellStock.getItem(1).isEmpty(),"stage only");
+        lab.commit();
+        ok(shellStock.getItem(1).isEmpty()&&bot.getItem(0).is(Items.SHULKER_BOX),"shell moved");
+        ok(!Warehouse.deliver(carrier,vacant,target,1),"wait when full");
+        target.clearContent();
+        ok(Warehouse.deliver(carrier,vacant,target,1)&&bot.isEmpty()&&Catalog.emptyBox(target.getItem(0)),"empty delivered");
+        var rescan=new Warehouse();rescan.index(shellStock,true);
+        ok(rescan.preferShell(Map.of(boxId,1))==null,"no duplicate, named or filled box");
+    }
+    static void accessChecks()throws Exception {
+        var dir=Files.createTempDirectory("boxcrew-test-");
+        var file=dir.resolve("boxcrew-access.json");
+        UUID id=UUID.randomUUID();
+        String key=id.toString();
+        try{
+            var entries=Access.read(file);
+            ok(entries.isEmpty(),"no default grants");
+            entries.put(id,new Access.Entry(id,"LabUser",Access.Mode.STORAGE));
+            Access.save(file,entries);
+            ok(Access.read(file).equals(entries),"persistent grant");
+            ok(Access.permits(Access.Mode.STORAGE,false),"ordinary storage");
+            ok(!Access.permits(Access.Mode.STORAGE,true),"ordinary cannot inspect machines");
+            ok(Access.permits(Access.Mode.MACHINES,true)&&Access.permits(Access.Mode.MACHINES,false),"machines");
+            ok(!Access.permits(Access.Mode.DENY,true)&&!Access.permits(Access.Mode.DENY,false),"deny");
+            entries.put(id,new Access.Entry(id,"Renamed",Access.Mode.DENY));
+            Access.save(file,entries);
+            ok(Access.read(file).get(id).mode()==Access.Mode.DENY,"persistent revoke");
+            ok(Access.read(file).size()==1,"name change keeps UUID");
+            entries.clear();Access.save(file,entries);
+            ok(Access.read(file).isEmpty(),"reset");
+            for(var bad:List.of("null","{}","[null]","[{}]","[{\"mode\":\"unknown\"}]","[]bad")){
+                Files.writeString(file,bad);
+                reject(()->Access.read(file));
+            }
+            var a=new Access.Entry(id,"LabUser",Access.Mode.MACHINES);
+            Files.writeString(file,BoxCrew.JSON.toJson(List.of(a,a)));
+            reject(()->Access.read(file));
+            var g=new Access.Grant(key,"minecraft:overworld","0 0 0 0","8 64 8","12 64 8",List.of("A","B"),false);
+            var order=new Order("0 0 0 0","8 64 8","12 64 8",List.of("B"),true,false,Map.of(stone,1));
+            ok(g.matches(id,"minecraft:overworld",order),"legacy grant with fewer workers");
+            ok(!g.matches(UUID.randomUUID(),"minecraft:overworld",order),"other user");
+            ok(!g.matches(id,"minecraft:the_nether",order),"other dimension");
+            for(var o:List.of(
+                new Order("0 0 1 0","8 64 8","12 64 8",List.of("B"),true,false,Map.of(stone,1)),
+                new Order("0 0 0 0","8 64 8","",List.of("B"),true,false,Map.of(stone,1)),
+                new Order("0 0 0 0","8 64 7","12 64 8",List.of("B"),true,false,Map.of(stone,1)),
+                new Order("0 0 0 0","8 64 8","12 64 8",List.of("C"),true,false,Map.of(stone,1)),
+                new Order("0 0 0 0","8 64 8","12 64 8",List.of("B"),true,true,Map.of(stone,1)))){
+                ok(!g.matches(id,"minecraft:overworld",o),"legacy limits");
+            }
+        }finally{Files.deleteIfExists(file);Files.deleteIfExists(dir);}
     }
     static void api() throws Exception {
         var cfg=new Settings();cfg.bridge=true;cfg.key="session-only-test-value";cfg.model="local-test";
@@ -178,7 +244,7 @@ public final class Checks {
     }
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();
-        api();
+        api();accessChecks();
         if(args.length>0)mcp(Path.of(args[0]).getParent().resolve("mods"));
         ok(Panel.pack(Panel.unpack("-4 65 789",3)).equals("-4 65 789"),"coordinate roundtrip");
         ok(Panel.pack(new String[]{"","",""}).isBlank(),"optional coordinates");

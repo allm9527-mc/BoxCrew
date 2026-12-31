@@ -27,7 +27,7 @@ final class Panel extends GuiBase {
     List<FormattedCharSequence> lines=List.of();
 
     Panel(Screen parent){
-        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.2.0");
+        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.3.0");
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void closeGui(boolean back){onClose();}
@@ -166,7 +166,7 @@ final class Panel extends GuiBase {
         btn(w/2,136,w-w/2,"发送给模型",()->{Client.prepare(true);go(4);});
         btn(0,158,w/2-2,"只盘点库存",()->{Client.dispatch(false);if(c.bridge)go(4);});
         btn(w/2,158,w-w/2,"确认执行",()->{Client.dispatch(true);if(c.bridge)go(4);});
-        if(foot>=200)hint(c.bridge?"服务器需安装 BoxCrew 并授权。":"执行前第 1 格放镐，清空其余背包和副手。",183);
+        if(foot>=200)hint(c.bridge?"聊天框输入 /boxcrew 查看授权。":"执行前第 1 格放镐，清空其余背包和副手。",183);
     }
     void api(){
         row("会话密钥",92);

@@ -175,7 +175,7 @@ public final class McpServer {
                 String v=arg(p,"protocolVersion");
                 if(!Set.of(VERSION,"2025-06-18","2025-03-26","2024-11-05").contains(v))v=VERSION;
                 return response(id,Map.of("protocolVersion",v,"capabilities",Map.of("tools",Map.of("listChanged",false)),
-                    "serverInfo",Map.of("name","boxcrew","version","0.2.0")),0);
+                    "serverInfo",Map.of("name","boxcrew","version","0.3.0")),0);
             }
             if(method.equals("ping"))return response(id,Map.of(),0);
             if(!ready)return response(id,"Initialize first",-32002);

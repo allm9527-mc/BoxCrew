@@ -1,10 +1,10 @@
 package boxcrew;
 
 import carpet.patches.EntityPlayerMPFake;
-import java.nio.file.*;
+
 import java.util.*;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.*;
@@ -14,27 +14,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.*;
 
 final class Bridge {
-    record Grant(String uuid,String dimension,String area,String table,String dest,List<String> bots,boolean machines){}
     static final Map<UUID,Job> jobs=new LinkedHashMap<>();
     static final Map<UUID,Integer> last=new HashMap<>();
     static Planner.Book book;
     static void reload(){book=null;}
     static void clear(){jobs.clear();last.clear();reload();}
     static void check(boolean ok,String msg){if(!ok)throw new IllegalArgumentException(msg);}
-    static void authorize(ServerPlayer p,Order o) throws Exception {
-        var s=p.level().getServer();
-        if(!s.isDedicatedServer()&&s.isSingleplayerOwner(p.nameAndId()))return;
-        Path file=FabricLoader.getInstance().getConfigDir().resolve("boxcrew-allow.json");
-        if(Files.isRegularFile(file)){
-            for(var g:BoxCrew.JSON.fromJson(Files.readString(file),Grant[].class)){
-                if(g.uuid.equalsIgnoreCase(p.getUUID().toString())&&g.dimension.equals(p.level().dimension().identifier().toString())
-                    && Arrays.equals(o.range(),Order.numbers(g.area,4))&&o.station().equals(Order.pos(g.table))
-                    && Objects.equals(o.target(),g.dest.isBlank()?null:Order.pos(g.dest))
-                    && g.bots.containsAll(o.bots()) && (!o.machines()||g.machines))return;
-            }
-        }
-        throw new IllegalArgumentException("服务器未授权该玩家、仓区、站点、收货点或假人。请核对 boxcrew-allow.json");
-    }
     static void tell(ServerPlayer p,String msg){
         if(ServerPlayNetworking.canSend(p,BoxCrew.Wire.ID))
             ServerPlayNetworking.send(p,new BoxCrew.Wire(msg.substring(0,Math.min(msg.length(),28000))));
@@ -55,7 +40,7 @@ final class Bridge {
             check(!p.isSpectator() && p.isAlive(),"请退出旁观模式");
             var order=request.order();
             order.validate(true);
-            authorize(p,order);
+            Access.authorize(p,order);
             var job=new Job(p,order);
             var summary=job.inspect();
             if("inspect".equals(request.op())){tell(p,summary);return;}
@@ -106,12 +91,15 @@ final class Bridge {
         final ServerPlayer owner;
         final ServerLevel level;
         final Order order;
+        final boolean startedAsOp;
         final List<Worker> workers=new ArrayList<>();
         final Map<String,Integer> remaining;
         int trips,cursor;
         boolean ready;
         Job(ServerPlayer p,Order o){
-            owner=p;level=p.level();order=o;remaining=new LinkedHashMap<>(o.demand());
+            owner=p;level=p.level();order=o;
+            startedAsOp=Access.operator(level.getServer(),owner.nameAndId());
+            remaining=new LinkedHashMap<>(o.demand());
             checkStation();
             if(o.target()!=null)destination(o.target());
             for(String name:o.bots()){
@@ -142,14 +130,15 @@ final class Bridge {
             var w=Warehouse.scan(order,owner);
             var plan=planner();
             var b=plan.next(remaining,w.stock,27,order.craft());
-            ready=!b.cargo.isEmpty()&&!w.boxes.isEmpty();
-            return summary(w.containers,w.skipped,w.boxes.size(),remaining,w.stock,b,plan,order.craft());
+            ready=(!b.cargo.isEmpty()&&!w.boxes.isEmpty())||w.preferShell(remaining)!=null;
+            return summary(w.containers,w.skipped,w.boxes.size(),remaining,w.displayStock(),b,plan,order.craft())+(w.preferShell(remaining)==null?"":"\n同种普通空盒可作运输盒，卸货后计入投影材料。");
         }
         String retained(){
             var bots=workers.stream().filter(w->w.box!=null).map(w->w.bot.getGameProfile().name()).toList();
             return " · 已交付 "+trips+" 盒"+(bots.isEmpty()?"":" · 在途盒请查假人背包 "+bots);
         }
         boolean tick(){
+            check(!startedAsOp||Access.operator(level.getServer(),owner.nameAndId()),"OP 权限已撤销，请重新申请任务");
             check(owner.level()==level&&owner.isAlive()&&!owner.isSpectator(),"玩家离线、死亡或更换维度");
             int start=cursor;
             int now=level.getServer().getTickCount();
@@ -187,6 +176,7 @@ final class Bridge {
                 if(snapshot==null)snapshot=Warehouse.scan(order,owner);
                 var wh=snapshot;
                 if(wh.boxes.isEmpty())continue;
+                var shell=wh.preferShell(remaining);
                 var cell=Warehouse.free(w.bot.getInventory(),36,wh.boxes.getFirst().get());
                 if(cell==null)continue;
                 int slots=0;
@@ -198,14 +188,15 @@ final class Bridge {
                 int share=Math.clamp((slots+free-1)/free,1,27);
                 if(wh.boxes.size()<free)share=27;
                 var b=planner().next(remaining,wh.stock,share,order.craft());
-                if(b.cargo.isEmpty())break;
+                if(b.cargo.isEmpty()&&shell==null)break;
                 for(var s:b.steps)Catalog.verify(level,s);
                 w.go(order.station(),i);
-                var packed=wh.stage(b,cell);
+                var packed=b.cargo.isEmpty()?wh.stageEmpty(cell,shell):wh.stage(b,cell);
                 wh.commit();w.cell=cell;w.box=packed;
                 w.readyTick=now+Math.max(15,workers.size()*5);
                 loaded=true;cursor=(i+1)%workers.size();
                 b.cargo.forEach((id,n)->Planner.add(remaining,id,-n));
+                if(shell!=null)Planner.add(remaining,shell,-1);
             }
             if(workers.stream().anyMatch(w->w.box!=null))return false;
             if(remaining.isEmpty()){tell(owner,"任务完成 · 共交付 "+trips+" 盒");return true;}
@@ -213,7 +204,7 @@ final class Bridge {
             if(snapshot!=null&&workers.stream().anyMatch(w->Warehouse.free(w.bot.getInventory(),36,new ItemStack(Items.SHULKER_BOX))!=null)){
                 var plan=planner();
                 var b=plan.next(remaining,snapshot.stock,27,order.craft());
-                var info=summary(snapshot.containers,snapshot.skipped,snapshot.boxes.size(),remaining,snapshot.stock,b,plan,order.craft());
+                var info=summary(snapshot.containers,snapshot.skipped,snapshot.boxes.size(),remaining,snapshot.displayStock(),b,plan,order.craft());
                 tell(owner,"未全部完成 · 缺料或缺空盒 · 已交付 "+trips+" 盒\n"+info);return true;
             }
             tell(owner,"假人背包已满"+retained());return true;

@@ -57,6 +57,39 @@ final class Warehouse {
             before.forEach(Cell::set);throw ex;
         }
     }
+    // A plain shell matching the order becomes a usable material after unloading.
+    // A different colour or modified stack can transport cargo, but earns no credit.
+    String preferShell(Map<String,Integer> demand){
+        for(int i=0;i<boxes.size();i++){
+            var s=boxes.get(i).get();
+            if(!Catalog.emptyBox(s)||!Catalog.plain(s))continue;
+            String id=Catalog.id(s);
+            if(demand.getOrDefault(id,0)>0){
+                Collections.swap(boxes,0,i);
+                return id;
+            }
+        }
+        return null;
+    }
+    Map<String,Integer> displayStock(){
+        var result=new LinkedHashMap<>(stock);
+        for(var slot:boxes){
+            var s=slot.get();
+            if(Catalog.plain(s)&&Catalog.emptyBox(s))Planner.add(result,Catalog.id(s),1);
+        }
+        return result;
+    }
+    ItemStack stageEmpty(Cell carrier,String id){
+        if(id==null||boxes.isEmpty()||!carrier.get().isEmpty())throw new IllegalArgumentException("无法移交空盒");
+        var cell=boxes.getFirst();
+        var s=read(cell);
+        if(!Catalog.emptyBox(s)||!Catalog.plain(s)||!Catalog.id(s).equals(id))
+            throw new IllegalStateException("空盒发生变化，重新盘点");
+        var copy=s.copy();
+        write(cell,ItemStack.EMPTY);
+        write(carrier,copy);
+        return copy.copy();
+    }
     ItemStack stage(Planner.Batch b,Cell carrier){
         if(!carrier.get().isEmpty())throw new IllegalStateException("假人背包位置被占");
         if(boxes.isEmpty())throw new IllegalStateException("仓库需要更多空潜影盒");

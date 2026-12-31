@@ -16,6 +16,7 @@ public final class BoxCrew implements ModInitializer {
     }
     record Message(String op,Order order){}
     @Override public void onInitialize(){
+        Access.register();
         var codec=ByteBufCodecs.stringUtf8(30000).map(Wire::new,Wire::data);
         PayloadTypeRegistry.serverboundPlay().register(Wire.ID,codec);
         PayloadTypeRegistry.clientboundPlay().register(Wire.ID,codec);
