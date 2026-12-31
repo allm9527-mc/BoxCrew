@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "boxcrew.mixins",
   "compatibilityLevel": "JAVA_25",
-  "client": ["AttackMixin"],
+  "client": ["AttackMixin","HudMixin"],
   "injectors": { "defaultRequire": 1 }
 }

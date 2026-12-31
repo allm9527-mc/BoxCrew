@@ -15,7 +15,7 @@ import net.minecraft.server.players.NameAndId;
 
 final class Hub implements AutoCloseable {
     static volatile Hub current;
-    static final String VERSION="0.5.0";
+    static final String VERSION="0.6.0";
     final MinecraftServer server;
     final Web web;
     final AtomicLong serial=new AtomicLong();
@@ -174,7 +174,7 @@ final class Hub implements AutoCloseable {
                 for(String key:counts.keySet())if(counts.get(key)<o.demand().get(key))recipes.put(key,plan.explain(key,view));
             }
             tools.put("warehouse_state",stock==null?Map.of("status","没有本玩家近期的实际开箱记录，库存未知。请勿据此减少材料。"):
-                Map.of("stock",counts,"emptyBoxes",stock.boxes(),"containers",stock.containers(),"observed",stock.time()));
+                Map.of("stock",counts,"packedPreviewOnly",stock.packed(),"emptyBoxes",stock.boxes(),"containers",stock.containers(),"observed",stock.time()));
             tools.put("recipes",recipes);
         }
         return tools;
@@ -187,7 +187,7 @@ final class Hub implements AutoCloseable {
             var out=new ArrayList<Object>();
             for(var name:data.keySet()){
                 String desc=switch(name){
-                    case "warehouse_state" -> "盘点授权仓区内投影所需物品的现有数量及空潜影盒";
+                    case "warehouse_state" -> "已开箱的散货库存和空盒，packedPreviewOnly 是盒内只读预览，不可用于取料";
                     case "materials" -> "投影需求清单";case "recipes" -> "缺料的工作台配方";
                     case "workers" -> "本次任务允许使用的假人或主动接单账号";
                     case "server_status" -> "查看在线人数、假人名称、执行中的配送数";

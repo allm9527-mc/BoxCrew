@@ -37,6 +37,21 @@ abstract class MenuRun {
     abstract void validatePlayer();
     abstract void message(String s);
     void report(Map<String,Integer> stock,int containers,int boxes){}
+    List<ItemStack> contents(ItemStack box){return Catalog.boxContents(box);}
+    final Map<String,Integer> packed=new TreeMap<>();
+    final StringBuilder locations=new StringBuilder();
+    int filledBoxes;
+    void inspectBox(BlockPos pos,Slot slot){
+        var items=new LinkedHashMap<String,Integer>();
+        for(var item:contents(slot.getItem())){
+            if(!item.isEmpty())Planner.add(items,Catalog.id(item),item.getCount());
+        }
+        if(items.isEmpty())return;
+        filledBoxes++;
+        items.forEach((id,n)->Planner.add(packed,id,n));
+        if(locations.length()<12000)locations.append(Order.coords(pos)).append(" · 槽 ")
+            .append(slot.getContainerSlot()+1).append("  ").append(items.toString().replace("minecraft:","")).append('\n');
+    }
     void orderSources(List<BlockPos> sources){}
     boolean handoff(){return true;}
     final Order order;
@@ -67,7 +82,7 @@ abstract class MenuRun {
             check(p.containerMenu==p.inventoryMenu&&p.inventoryMenu.getCarried().isEmpty(),"请关闭容器并清空光标");
             check(p.getOffhandItem().isEmpty(),"请清空副手");
             tool();
-            for(int i=1;i<36;i++)check(inv(i).isEmpty(),"快捷栏第 1 格放镐，清空其他背包格");
+            for(int i=1;i<36;i++)check(inv(i).isEmpty(),"第 1 格可留空或放镐，请清空其余背包格");
             checkPad();
             if(order.craft())check(level.getBlockState(order.station()).getBlock()==Blocks.CRAFTING_TABLE,"工作台坐标错误");
             if(order.target()!=null){
@@ -83,7 +98,10 @@ abstract class MenuRun {
 
     ItemStack inv(int index){return p.getInventory().getItem(index);}
     void select(int i){p.getInventory().setSelectedSlot(i);}
-    void tool(){check(inv(0).is(ItemTags.PICKAXES)&&inv(0).getMaxDamage()-inv(0).getDamageValue()>1,"第 1 格需要耐久足够的镐");}
+    static boolean validHand(ItemStack held){
+        return held.isEmpty()||held.is(ItemTags.PICKAXES)&&held.getMaxDamage()-held.getDamageValue()>1;
+    }
+    void tool(){check(validHand(inv(0)),"快捷栏第 1 格请留空或放耐久足够的镐");}
     void checkPad(){
         Order.loaded(level,pad);
         check(level.isEmptyBlock(pad)&&level.isEmptyBlock(pad.above())&&level.getBlockEntity(pad.below())==null
@@ -142,12 +160,13 @@ abstract class MenuRun {
     List<Slot> storage(){
         return menu.slots.stream().filter(s->s.container!=p.getInventory()).toList();
     }
-    Snapshot snapshot(){
+    Snapshot snapshot(BlockPos pos){
         var shells=new LinkedHashMap<String,Integer>();var items=new LinkedHashMap<String,Integer>();
         for(var s:storage()){
             ItemStack stack=s.getItem();
             if(!s.mayPickup(p))continue;
             if(Catalog.emptyBox(stack))Planner.add(shells,Catalog.id(stack),1);
+            else if(pos!=null&&Catalog.box(stack))inspectBox(pos,s);
             else if(Catalog.plain(stack)&&Catalog.limit(Catalog.id(stack))>0)
                 Planner.add(items,Catalog.id(stack),stack.getCount());
         }
@@ -202,14 +221,14 @@ abstract class MenuRun {
     void move(Slot from,Slot to,int n){transfer=new Transfer(from,to,n);}
     void scan(){
         collected=false;
-        seen.clear();
+        seen.clear();packed.clear();locations.setLength(0);filledBoxes=0;
         var sources=order.sources(level,true);
         sources.removeIf(excluded::contains);
         check(!sources.isEmpty(),"仓区没有可识别的容器");
         sources.sort(Comparator.comparingDouble(pos->p.distanceToSqr(pos.getCenter())));
         orderSources(sources);
         for(var pos:sources){
-            interact(pos,false,()->{seen.put(pos,snapshot());if(seen.size()==1||seen.size()%10==0)message("盘点 "+seen.size()+" / "+sources.size());return true;});
+            interact(pos,false,()->{seen.put(pos,snapshot(pos));if(seen.size()==1||seen.size()%10==0)message("盘点 "+seen.size()+" / "+sources.size());return true;});
         }
         once(this::planNext);
     }
@@ -251,9 +270,14 @@ abstract class MenuRun {
             long input=take.entrySet().stream().mapToLong(e->(e.getValue()+Catalog.limit(e.getKey())-1)/Catalog.limit(e.getKey())).sum();
             if(!execute||input+batch.craftTotals().size()+1<=free)break;
             if(cap==1&&perItem>1)perItem/=2;
-            else cap/=2;
+            else cap--;
         }while(cap>0);
         var info=Bridge.summary(seen.size(),0,boxes,remaining,display,batch,planner,order.craft());
+        if(filledBoxes>0){
+            int split=info.indexOf('\n')+1;
+            info=info.substring(0,split)+"盒内只读 · "+filledBoxes+" 盒 · "+packed.size()+" 种 · 不计入散货\n"
+                +locations+(locations.length()>=12000?"更多盒内位置已省略\n":"")+info.substring(split);
+        }
         if(!execute){completed=true;result=info;message(info);return;}
         if(cap<1||boxes<1||(batch.cargo.isEmpty()&&!credit)){
             result="未全部完成 · "+(cap<1?"背包空间不足":boxes<1?"缺空潜影盒":"缺料")+" · 已交付 "+trips+" 盒\n"+info;message(result);return;
@@ -280,7 +304,7 @@ abstract class MenuRun {
             once(()->{wait=0;turn=0;message("放置并装填潜影盒");});
             queue.add(this::place);
             interact(pad,false,this::fill);
-            once(()->{wait=0;turn=0;boxCountBefore=matchingBoxes();message("开采并拾取本批潜影盒");});
+            once(()->{wait=0;turn=0;boxCountBefore=matchingBoxes();message(inv(0).isEmpty()?"空手回收本批潜影盒":"用镐回收本批潜影盒");});
             queue.add(this::mine);
         }
         queue.add(this::pickup);
@@ -376,7 +400,7 @@ abstract class MenuRun {
         check(level.getBlockState(pad).getBlock()==shell,"装盒位方块已改变");
         if(load.equals(batch.cargo))check(storage().stream().allMatch(s->s.getItem().isEmpty()),"装盒位不是空盒");
         if(load.isEmpty()){
-            check(snapshot().items.equals(batch.cargo),"装盒复核失败");return true;
+            check(snapshot(null).items.equals(batch.cargo),"装盒复核失败");return true;
         }
         var id=load.keySet().iterator().next();
         Slot src=playerMatch(i->equal(i,id));
@@ -406,7 +430,7 @@ abstract class MenuRun {
         return got.equals(batch.cargo);
     }
     int matchingBoxes(){
-        int count=0;for(int i=1;i<36;i++)if(matchesCargo(inv(i)))count++;return count;
+        int count=0;for(int i=0;i<36;i++)if(matchesCargo(inv(i)))count++;return count;
     }
     boolean pickup(){
         check(++wait<180,"没有拾取到本批潜影盒，请检查 "+Order.coords(pad));
@@ -415,10 +439,10 @@ abstract class MenuRun {
             return false;
         }
         resetPath();
-        for(int i=1;i<36;i++)if(matchesCargo(inv(i))){
+        for(int i=0;i<36;i++)if(matchesCargo(inv(i))){
             if(boxSlot<0||i==7||i==8)boxSlot=i;
         }
-        check(boxSlot>0,"找不到已装盒物品");
+        check(boxSlot>=0,"找不到已装盒物品");
         if(boxSlot==7||boxSlot==8){
             int spare=-1;
             for(int i=9;i<36;i++)if(inv(i).isEmpty()){spare=i;break;}

@@ -52,6 +52,34 @@ public final class Checks {
         ok(demo.take.equals(demoStock)&&demo.surplus.equals(Map.of(planks,3)),"demo conservation");
         var partial=plan.next(Map.of(piston,12),raw,27,true);
         ok(partial.cargo.get(piston)==4,"partial "+partial.cargo);
+        ok(MenuRun.validHand(ItemStack.EMPTY),"empty hand can recover shulkers");
+        ok(MenuRun.validHand(new ItemStack(Items.IRON_PICKAXE)),"tool remains optional");
+        ok(!MenuRun.validHand(new ItemStack(Items.IRON_SWORD)),"unrelated item left alone");
+        var grouped=new LinkedHashMap<String,Integer>();
+        grouped.put(stone,20*64);grouped.put(wood,10*64);grouped.put(piston,7*64);
+        var packed=plan.next(grouped,grouped,27,true);
+        ok(packed.cargo.equals(Map.of(stone,1280,piston,448))&&packed.slots==27,"skip 10-slot lot, fill 7-slot gap");
+        ok(!packed.take.containsKey(wood),"deferred type stays in warehouse");
+        var types=Split.parts(grouped,6);
+        for(var e:grouped.entrySet())ok(types.stream().filter(p->p.containsKey(e.getKey())).count()==1,"one worker per lot");
+        var large=new LinkedHashMap<String,Integer>();
+        large.put(stone,27*64*5+67);
+        var lots6=Split.parts(large,6);
+        ok(lots6.stream().filter(p->p.get(stone)==1728).count()==5&&lots6.getLast().get(stone)==67,"five full boxes, one tail");
+        var loose=new LinkedHashMap<String,Integer>();
+        loose.put("minecraft:water_bucket",23);loose.put("minecraft:oak_sign",64);loose.put(stone,3);
+        var singletons=plan.next(loose,loose,27,false);
+        ok(singletons.slots==27&&singletons.cargo.size()==2&&singletons.cargo.get("minecraft:oak_sign")==64,"1/16 stack limits");
+        loose.put("minecraft:water_bucket",26);
+        ok(plan.next(loose,loose,27,true).cargo.equals(Map.of("minecraft:water_bucket",26,stone,3)),"partial stack fits last slot");
+        for(int workers:new int[]{1,2,6,8,32}){
+            var slices=Split.distribute(grouped,workers);
+            for(int i=0;i<workers;i++){
+                var part=Settings.share(grouped,(i+1)+"/"+workers);
+                for(var e:part.entrySet())ok(grouped.get(e.getKey()).equals(e.getValue()),"whole type in static split");
+            }
+            ok(slices.stream().mapToInt(Map::size).sum()==3,"no duplicate shards");
+        }
         var reserve=new LinkedHashMap<String,Integer>();
         reserve.put("minecraft:stick",4);reserve.put(planks,2);
         var direct=plan.next(reserve,Map.of(planks,2),27,true);
@@ -277,7 +305,7 @@ public final class Checks {
     }
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();
-        api();accessChecks();
+        accessChecks();
         if(args.length>0)mcp(Path.of(args[0]).getParent().resolve("mods"));
         ok(Panel.pack(Panel.unpack("-4 65 789",3)).equals("-4 65 789"),"coordinate roundtrip");
         ok(Panel.pack(new String[]{"","",""}).isBlank(),"optional coordinates");
@@ -287,6 +315,7 @@ public final class Checks {
             for(var entry:TagLoader.loadTagsForExistingRegistries(resources,access))entry.apply();
             var lookup=net.minecraft.data.registries.VanillaRegistries.createLookup();
             for(var entry:BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup))entry.apply();
+            api();
             var rm=new Recipes(lookup,resources);
             var book=Catalog.fromManager(rm,FeatureFlags.DEFAULT_FLAGS);
             System.out.println("Server craft outputs = "+book.size());

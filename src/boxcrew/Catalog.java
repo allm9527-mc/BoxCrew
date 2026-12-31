@@ -27,6 +27,11 @@ final class Catalog {
         return !s.isEmpty() && s.getComponentsPatch().isEmpty();
     }
     static boolean box(ItemStack s){return !s.isEmpty()&&s.getItem() instanceof BlockItem b && b.getBlock() instanceof ShulkerBoxBlock;}
+    static List<ItemStack> boxContents(ItemStack box){
+        var slots=net.minecraft.core.NonNullList.withSize(27,ItemStack.EMPTY);
+        box.getOrDefault(DataComponents.CONTAINER,ItemContainerContents.EMPTY).copyInto(slots);
+        return slots;
+    }
     static boolean emptyBox(ItemStack s){
         return box(s)&&s.getCount()==1 && !s.has(DataComponents.CONTAINER_LOOT)
             && !s.has(DataComponents.BLOCK_ENTITY_DATA)

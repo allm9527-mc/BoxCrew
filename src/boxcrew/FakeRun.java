@@ -72,7 +72,7 @@ final class FakeRun extends MenuRun {
     }
     void message(String msg){event.accept(msg);}
     void report(Map<String,Integer> stock,int containers,int boxes){
-        if(!execute)Bridge.remember(owner,order,stock,containers,boxes);
+        if(!execute)Bridge.remember(owner,order,stock,containers,boxes,packed);
     }
     int received(){
         int n=0;

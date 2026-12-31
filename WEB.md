@@ -1,10 +1,10 @@
 # BoxCrew 专用服与 Web 管理台
 
-适用于 BoxCrew 0.5.0、Minecraft 26.1.2、Fabric Loader 0.19.3、Java 25。玩家在 F7 提交需求，专用服负责权限、模型调用、清单校验和假人配送。Web 页面面向服主。
+适用于 BoxCrew 0.6.0、Minecraft 26.1.2、Fabric Loader 0.19.3、Java 25。玩家在 F7 提交需求，专用服负责权限、模型调用、清单校验和假人配送。Web 页面面向服主。
 
 ## 1. 部署
 
-1. 备份存档，停止专用服。把 `boxcrew-0.5.0+26.1.2.jar`、Fabric API 和 Carpet 放入服务器 `mods/`，移出旧版本。客户端使用同一份 BoxCrew，客户端依赖见 [安装说明](README.md#安装和选择模式)。
+1. 备份存档，停止专用服。把 `boxcrew-0.6.0+26.1.2.jar`、Fabric API 和 Carpet 放入服务器 `mods/`，移出旧版本。客户端使用同一份 BoxCrew，客户端依赖见 [安装说明](README.md#安装和选择模式)。
 2. 确保服务器使用包含 `bin/keytool` 的 Java 25。Web 默认绑定 `server.properties` 中明确指定的服务器 IP，端口为 TCP 9529。服务器 IP 为空、`0.0.0.0` 或 `::` 时只监听 `127.0.0.1`。可用进程环境变量 `BOXCREW_WEB_BIND` 指定管理网 IP，用 `BOXCREW_WEB_PORT` 改端口。无需更改游戏端口。
 3. 启动专用服，等待日志出现 `BoxCrew Web listening`。只允许可信管理网络访问该端口。玩家只需要游戏连接。首次访问使用 HTTPS，例如 `https://192.0.2.10:9529/`，把示例 IP 替换成管理地址。
 4. 通过服务器终端或已验证的 SSH 连接，读取 `config/boxcrew-web/fingerprint.txt`，核对浏览器显示的自签名证书 SHA-256 指纹。指纹不符时先停止登录。管理令牌保存在同目录的 `admin-token`。仅将它粘贴到核对过的登录页，避免共享屏幕、共享剪贴板或聊天记录。OP 身份不提供 Web 登录权。

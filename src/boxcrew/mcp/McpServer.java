@@ -27,7 +27,7 @@ public final class McpServer {
         this.mods=mods.toAbsolutePath().normalize();
         this.snapshot=snapshot;this.allowCode=allowCode;
         tool("list_mods","List Fabric mod IDs and versions from top-level JARs. Not all may be loaded.",List.of(),"offset");
-        tool("warehouse_state","Read the material list, workbench positions and last real client inventory scan. Cached counts may be stale. section may be materials, lastClientScan, workbenchesNearby or summary.",List.of(),"section","offset");
+        tool("warehouse_state","Read the material list, workbench positions and last real client inventory scan. Cached counts may be stale. section may be materials, lastClientScan, packedPreviewOnly (inside boxes, not available stock), workbenchesNearby or summary.",List.of(),"section","offset");
         if(allowCode){
             tool("find_classes","Find Java class names in a mod JAR by substring. Use the exact mod ID from list_mods.",List.of("mod"),"mod","query","offset");
             tool("read_method","Inspect a class in the selected mod. Omit method for signatures. With method, return JVM instructions, field accesses and calls. String literals omitted. offset counts lines.",List.of("mod","className"),"mod","className","method","offset");
@@ -123,7 +123,7 @@ public final class McpServer {
                     if(o.has(k))out.add(k,o.get(k));
                 return G.toJson(out);
             }
-            if(!Set.of("materials","lastClientScan","workbenchesNearby").contains(section))throw new IllegalArgumentException();
+            if(!Set.of("materials","lastClientScan","packedPreviewOnly","workbenchesNearby").contains(section))throw new IllegalArgumentException();
             if(!o.has(section))return "No scan available for this area";
             var tree=o.get(section);
             if(!tree.isJsonObject())return G.toJson(tree);
@@ -175,7 +175,7 @@ public final class McpServer {
                 String v=arg(p,"protocolVersion");
                 if(!Set.of(VERSION,"2025-06-18","2025-03-26","2024-11-05").contains(v))v=VERSION;
                 return response(id,Map.of("protocolVersion",v,"capabilities",Map.of("tools",Map.of("listChanged",false)),
-                    "serverInfo",Map.of("name","boxcrew","version","0.5.0")),0);
+                    "serverInfo",Map.of("name","boxcrew","version","0.6.0")),0);
             }
             if(method.equals("ping"))return response(id,Map.of(),0);
             if(!ready)return response(id,"Initialize first",-32002);

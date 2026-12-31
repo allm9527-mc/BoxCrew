@@ -1,6 +1,7 @@
 package boxcrew;
 
 import java.util.*;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.player.LocalPlayer;
@@ -42,7 +43,9 @@ final class LocalRun extends MenuRun {
         else mc.gameMode.continueDestroyBlock(pad,hit.getDirection());
     }
     void stopDig(){if(mc.gameMode!=null)mc.gameMode.stopDestroyBlock();}
+    @Override List<ItemStack> contents(ItemStack box){return BoxView.contents(box);}
     void validatePlayer(){
+        check(!BoxView.busy(),"Better Shulker HUD 正在取放，请先完成该操作");
         check(mc.player==self&&mc.level==level&&mc.gameMode!=null,"玩家状态改变");
         check(mc.screen==null||mc.screen instanceof AbstractContainerScreen<?>,"打开其他界面");
         check(!digging||mc.screen==null,"回收时打开了界面");
@@ -55,6 +58,6 @@ final class LocalRun extends MenuRun {
     String activity="已接单";
     void message(String s){activity=s.lines().findFirst().orElse("");Client.message(s);}
     void report(Map<String,Integer> stock,int containers,int boxes){
-        ContextData.inventory(order.area(),stock,containers,boxes);
+        ContextData.inventory(order.area(),stock,containers,boxes,packed);
     }
 }

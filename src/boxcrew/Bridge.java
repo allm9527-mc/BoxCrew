@@ -17,11 +17,11 @@ final class Bridge {
     static final Map<UUID,Job> jobs=new LinkedHashMap<>();
     static final Map<UUID,Integer> last=new HashMap<>();
     static Planner.Book book;
-    record Observation(String area,String dimension,String dest,boolean machines,Map<String,Integer> items,int containers,int boxes,long time){}
+    record Observation(String area,String dimension,String dest,boolean machines,Map<String,Integer> items,int containers,int boxes,Map<String,Integer> packed,long time){}
     static final Map<UUID,Observation> observed=new HashMap<>();
     static long serial;
-    static void remember(ServerPlayer p,Order o,Map<String,Integer> stock,int containers,int boxes){
-        observed.put(p.getUUID(),new Observation(o.area(),Fleet.world(p),o.dest(),o.machines(),Map.copyOf(stock),containers,boxes,System.currentTimeMillis()));
+    static void remember(ServerPlayer p,Order o,Map<String,Integer> stock,int containers,int boxes,Map<String,Integer> packed){
+        observed.put(p.getUUID(),new Observation(o.area(),Fleet.world(p),o.dest(),o.machines(),Map.copyOf(stock),containers,boxes,Map.copyOf(packed),System.currentTimeMillis()));
     }
     static Observation recent(ServerPlayer p,Order o){
         var s=observed.get(p.getUUID());

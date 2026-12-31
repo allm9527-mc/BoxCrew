@@ -6,6 +6,8 @@
 
 如需让外部开发助手阅读本机模组代码，可通过下方的独立 stdio MCP 服务明确开启。该接口不监听网络端口。游戏内调度和 Web 管理台没有读取本机字节码的工具。
 
+0.6.0 在本地导出及服务端盘点中新增 `packedPreviewOnly`。它只汇总所开容器内潜影盒的已同步物品，不参与散货 `stock` 计算。本地导出后，可通过 `warehouse_state` 的同名 section 分页读取。
+
 ## 外部 MCP 客户端
 
 将 BoxCrew 安装在实例的 mods 目录中，保持 Java 25 和 Minecraft 26.1.2 的 Gson 库可用。从仓库根目录使用 PowerShell 7 生成可合并到客户端设置的 JSON。

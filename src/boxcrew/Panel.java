@@ -27,7 +27,7 @@ final class Panel extends GuiBase {
     List<FormattedCharSequence> lines=List.of();
 
     Panel(Screen parent){
-        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.5.0");
+        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.6.0");
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void closeGui(boolean back){onClose();}
@@ -133,11 +133,12 @@ final class Panel extends GuiBase {
         hint("Baritone "+version("baritone")+"   ·   Carpet "+version("carpet"),64);
         row("箱子追踪",80);
         button(62,80,w-62,"ChestTracker "+version("chesttracker")+"   "+toggle(c.track),"仅用缓存调整开箱顺序，库存以实际开箱为准",()->{c.track=!c.track;refresh();});
-        hint("玩家端仅导出只读快照，服务端按权限获取库存与配方。",111);
-        hint("外部 MCP 客户端只会看到手动导出的记录。",128);
+        button(0,102,w,"盒内预览   "+toggle(c.preview)+"   ·   "+BoxView.source(),
+            "悬停箱内潜影盒显示 27 格，按住 Shift 查看原提示。Better Shulker HUD "+version("better-shulker-hud"),()->{c.preview=!c.preview;refresh();});
+        hint("QuickShulker "+version("quickshulker")+"  ·  "+(BoxView.quick()&&c.preview?"背包悬停 Alt+V 开盒":"只读预览，无快捷开盒"),128);
         button(0,147,w/2-2,"导出 MCP 快照","将当前备料数据保存至本机，供外部 MCP 客户端读取",()->{Client.world();ContextData.export();});
         btn(w/2,147,w-w/2,"清除快照",ContextData::clearExport);
-        if(foot>=192)hint("快照 15 分钟后失效。",174);
+        if(foot>=192)hint("同类集中装盒，余位混装。MCP 快照 15 分钟后失效。",174);
     }
     void task(){
         row("投影文件",46);
@@ -159,7 +160,7 @@ final class Panel extends GuiBase {
         btn(w/2,136,w-w/2,"请求模型调度",()->{Client.prepare(true);go(4);});
         btn(0,158,w/2-2,"只盘点库存",()->{Client.dispatch(false);if(c.bridge)go(4);});
         btn(w/2,158,w-w/2,"确认执行",()->{Client.dispatch(true);if(c.bridge)go(4);});
-        if(foot>=200)hint(c.bridge?"填假人或已接单玩家名。真人需请求模型调度。":"执行前第 1 格放镐，清空其余背包和副手。",183);
+        if(foot>=200)hint(c.bridge?"填假人或已接单玩家名。真人需请求模型调度。":"第 1 格可留空或放镐，其余背包和副手留空。",183);
     }
     void api(){
         row("调度服务",46);label(Client.service,62,51,w-65,MINT);

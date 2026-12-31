@@ -7,17 +7,18 @@ import net.minecraft.world.level.Level;
 
 /** Only primitive values, IDs and quantities leave the game thread. Never export Settings or chat. */
 final class ContextData {
-    static Map<String,Integer> demand=Map.of(),stock=Map.of();
+    static Map<String,Integer> demand=Map.of(),stock=Map.of(),packed=Map.of();
     static int containers,empty;
     static String scanArea="";
     static long scanned;
     static Level scannedLevel;
-    static void inventory(String area,Map<String,Integer> counts,int n,int boxes){
+    static void inventory(String area,Map<String,Integer> counts,int n,int boxes,Map<String,Integer> inside){
+        packed=Map.copyOf(inside);
         stock=Map.copyOf(counts);containers=n;empty=boxes;
         scanned=System.currentTimeMillis();scanArea=area;scannedLevel=Client.mc().level;
     }
     static void reset(){
-        demand=stock=Map.of();scannedLevel=null;scanned=0;containers=empty=0;scanArea="";
+        demand=stock=packed=Map.of();scannedLevel=null;scanned=0;containers=empty=0;scanArea="";
     }
     static String capture(){
         var c=Client.cfg;
@@ -33,6 +34,7 @@ final class ContextData {
         data.put("craft",c.craft);
         if(scannedLevel==mc.level && scanArea.equals(c.area.trim()) && scanned>0){
             data.put("lastScanTime",scanned);
+            data.put("packedPreviewOnly",packed);
             data.put("lastClientScan",Map.of("time",scanned,"containers",containers,"stock",stock,"emptyBoxes",empty));
         }
         return BoxCrew.JSON.toJson(data);

@@ -69,7 +69,12 @@ final class Planner {
             String id=e.getKey();
             int max=limit.applyAsInt(id);
             if(max<=0) {b.missing.put(id,e.getValue());continue;}
-            int wanted=Math.min(e.getValue(),max*(slots-b.slots));
+            // Reserve the first type's capacity. Never cut a second type just to fill a gap.
+            // A later, smaller lot can still fit, retaining the requested order among eligible types.
+            int availableSlots=slots-b.slots;
+            int target=craft?e.getValue():Math.min(e.getValue(),stock.getOrDefault(id,0));
+            if(b.slots>0 && target>max*availableSlots)continue;
+            int wanted=Math.min(e.getValue(),max*availableSlots);
             int direct=Math.min(wanted,stock.getOrDefault(id,0));
             add(b.take,id,direct);
             int done=direct;
