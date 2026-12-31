@@ -168,10 +168,11 @@ final class Access {
         if(!Objects.equals(previous,entries.get(user.id()))){
             save(path(server),entries);
             Hub.abort(user.id(),"管理员调整了权限");
-            var job=Bridge.jobs.remove(user.id());
+            Fleet.remove(user.id());Bridge.observed.remove(user.id());
+            var job=Bridge.jobs.get(user.id());
             if(job!=null){
                 result+="。权限变化，任务已停止"+job.retained();
-                Bridge.tell(job.owner,result);
+                Bridge.cancel(user.id(),"权限变更");
             }
         }
         var player=server.getPlayerList().getPlayer(user.id());

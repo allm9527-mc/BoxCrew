@@ -55,7 +55,7 @@ function page(n){
 document.querySelectorAll('[data-tab],[data-go]').forEach(b=>b.onclick=()=>page(b.dataset.tab||b.dataset.go));
 function overview(){
  if(!state||tab!=="home")return;
- $("stats").innerHTML=[["运行请求",state.running+" / "+state.config.parallel,"pulse"],["等待调度",state.queued,"queue"],["在线玩家",fleet.players,"people"],["在线假人",fleet.workers.length,"agent"]].map(([t,n,ic])=>'<div class="metric"><div class="bar">'+t+'<i>'+icon(ic)+'</i></div><strong>'+esc(n)+'</strong></div>').join('');
+ $("stats").innerHTML=[["运行请求",state.running+" / "+state.config.parallel,"pulse"],["等待调度",state.queued,"queue"],["在线玩家",fleet.players,"people"],["假人 / 接单账号",fleet.workers.length+" / "+(fleet.clients||[]).length,"agent"]].map(([t,n,ic])=>'<div class="metric"><div class="bar">'+t+'<i>'+icon(ic)+'</i></div><strong>'+esc(n)+'</strong></div>').join('');
  show("tip",!state.config.ready);
  const q=$("filter").value.toLowerCase(),filter=$("phase").value;
  const rows=state.tasks.filter(t=>(!filter||(filter==="active"?active(t):t.phase===filter))&&[t.id,t.user,t.prompt,t.label].join(" ").toLowerCase().includes(q));
@@ -94,11 +94,11 @@ $("send").onsubmit=e=>{e.preventDefault();if(pending)return;attempt(async()=>{
 function render(){if(!state)return;overview();chat();if(watch&&$("modal").open)detail(watch)}
 function fill(cfg){
  for(const n of ["base","model","parallel"])$(n).value=cfg[n];
- for(const n of ["tools","stream"])$(n).checked=cfg[n];
+ for(const n of ["tools","stream","teleport"])$(n).checked=cfg[n];
  $("key").value="";$("clear").checked=false;$("cfgStatus").textContent=cfg.ready?"已配置":"待配置";$("cfgStatus").className=cfg.ready?"badge ok":"badge queue";
  $("keyStatus").textContent=cfg.hasKey?"密钥已保存，留空保持不变":"尚未保存密钥"
 }
-function form(){return {model:$("model").value.trim(),base:$("base").value.trim(),key:$("key").value.trim(),parallel:Number($("parallel").value),tools:$("tools").checked,stream:$("stream").checked,clear:$("clear").checked}}
+function form(){return {model:$("model").value.trim(),base:$("base").value.trim(),key:$("key").value.trim(),parallel:Number($("parallel").value),tools:$("tools").checked,stream:$("stream").checked,teleport:$("teleport").checked,clear:$("clear").checked}}
 $("base").oninput=()=>{$("key").value="";show("models",false);$("keyStatus").textContent="地址变更，需重新填写密钥"};
 $("pull").onclick=()=>attempt(async()=>{
  $("pull").disabled=true;try{
@@ -117,7 +117,7 @@ async function loadRoster(){roster=await api("players");drawRoster()}
 $("refresh").onclick=()=>attempt(loadRoster);$("find").oninput=drawRoster;
 function drawRoster(){
  const list=roster.filter(r=>(r.name+" "+r.uuid).toLowerCase().includes($("find").value.toLowerCase()));
- $("roster").innerHTML=list.map(r=>'<tr><td><b>'+esc(r.name)+'</b><small class="mono">'+esc(r.uuid)+'</small></td><td><span class="badge '+(r.online==="true"?"ok":"")+'">'+(r.online==="true"?"在线":"离线")+'</span></td><td>'+esc(r.role)+'</td><td>'+(r.mode==="OP"?'原版 OP':'<button class="sub" data-edit="'+esc(r.uuid)+'">调整权限</button>')+'</td></tr>').join("");
+ $("roster").innerHTML=list.map(r=>'<tr><td><b>'+esc(r.name)+'</b><small class="mono">'+esc(r.uuid)+'</small></td><td><span class="badge '+(r.online==="true"?"ok":"")+'">'+(r.worker==="true"?"接管中":r.online==="true"?"在线":"离线")+'</span></td><td>'+esc(r.role)+'</td><td>'+(r.mode==="OP"?'原版 OP':'<button class="sub" data-edit="'+esc(r.uuid)+'">调整权限</button>')+'</td></tr>').join("");
  show("noPlayers",!list.length)
 }
 function edit(id){

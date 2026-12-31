@@ -27,7 +27,7 @@ final class Panel extends GuiBase {
     List<FormattedCharSequence> lines=List.of();
 
     Panel(Screen parent){
-        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.4.0");
+        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.5.0");
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void closeGui(boolean back){onClose();}
@@ -145,12 +145,12 @@ final class Panel extends GuiBase {
             c.file.isBlank()?"从 schematics 目录选择投影":c.file,this::selectFiles);
         row("调度指令",69);edit(62,69,w-62,c.prompt,2048,v->c.prompt=v);
         int third=w/3;
-        btn(0,91,third-2,c.bridge?"Carpet 假人":"当前账号",()->{c.bridge=!c.bridge;refresh();});
+        btn(0,91,third-2,c.bridge?"服务端派单":"当前账号",()->{c.bridge=!c.bridge;refresh();});
         btn(third,91,third-2,c.craft?"允许合成":"只取现货",()->{c.craft=!c.craft;refresh();});
         button(third*2,91,w-third*2,c.machines?"含设备库存":"仅仓储容器","启用设备后可能取走燃料和机器中的物品",()->{c.machines=!c.machines;refresh();});
         if(c.bridge){
-            row("假人名单",114);edit(62,114,w-116,c.bots,160,v->c.bots=v);
-            btn(w-49,114,49,"召唤",Client::spawn);
+            row("执行者",114);edit(62,114,w-116,c.bots,160,v->c.bots=v);
+            button(w-49,114,49,"召唤","仅用于 Carpet 假人，真人请在服务接口主动开启接管",Client::spawn);
         }else{
             row("账号分片",114);edit(62,114,57,c.part,5,v->c.part=v);
             label("单人 1/1   ·   多人如 1/2",128,119,w-128,FAINT);
@@ -159,14 +159,15 @@ final class Panel extends GuiBase {
         btn(w/2,136,w-w/2,"请求模型调度",()->{Client.prepare(true);go(4);});
         btn(0,158,w/2-2,"只盘点库存",()->{Client.dispatch(false);if(c.bridge)go(4);});
         btn(w/2,158,w-w/2,"确认执行",()->{Client.dispatch(true);if(c.bridge)go(4);});
-        if(foot>=200)hint(c.bridge?"聊天框输入 /boxcrew 查看授权。":"执行前第 1 格放镐，清空其余背包和副手。",183);
+        if(foot>=200)hint(c.bridge?"填假人或已接单玩家名。真人需请求模型调度。":"执行前第 1 格放镐，清空其余背包和副手。",183);
     }
     void api(){
         row("调度服务",46);label(Client.service,62,51,w-65,MINT);
         row("模型状态",69);label(!Client.hub?"不可用":Client.ready?"服务端就绪":"待服主在 Web 管理台配置",62,74,w-65,Client.ready?MINT:GOLD);
         hint(Client.features.contains("agent")?"已开放 · 清单校验 / 模型调度 / 盘点 / 配方 / 配送 / 取消":"进入世界后会自动检测 Fabric 服务端通道。",97);
-        hint("清单和指令提交至本服，模型凭据由服主管理。",116);
-        hint("任务明细页显示进度，确认后才会执行配送。",132);
+        button(0,111,w,"允许服务端 LLM 接管本账号   "+(Volunteer.enabled?"§a开":Volunteer.session.isEmpty()?"§c关":"登记中"),
+            "仅限本次连接及当前仓区、工作台、收货箱和放盒位。授权后自动取料、合成和配送，F8 立即退出。",()->{Volunteer.toggle();onClose();});
+        hint("本次连接内自动执行派单。请用专用账号，F8 退出。",135);
         btn(0,151,w/2-2,"重新检测",()->{Client.scan();refresh();});
         btn(w/2,151,w-w/2,"查询我的权限",()->{Client.world();if(!Client.hub)throw new IllegalArgumentException("服务未连接");mc.getConnection().sendCommand("boxcrew status");onClose();});
     }

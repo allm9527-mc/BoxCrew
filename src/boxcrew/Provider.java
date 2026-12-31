@@ -12,13 +12,13 @@ import com.google.gson.*;
 
 /** Dedicated server only. Provider bodies never enter logs, status packets or HTTP errors. */
 final class Provider {
-    record Config(String base,String model,String key,int parallel,boolean tools,boolean stream){
+    record Config(String base,String model,String key,int parallel,boolean tools,boolean stream,boolean teleport){
         @Override public String toString(){return "Provider[redacted]";}
         boolean ready(){return !model.isBlank()&&(!key.isBlank()||base.startsWith("http://"));}
         Map<String,Object> visible(){
-            return Map.of("base",base,"model",model,"hasKey",!key.isBlank(),"parallel",parallel,"tools",tools,"stream",stream,"ready",ready());
+            return Map.of("base",base,"model",model,"hasKey",!key.isBlank(),"parallel",parallel,"tools",tools,"stream",stream,"ready",ready(),"teleport",teleport);
         }
-        static Config defaults(){return new Config("https://api.moonshot.cn/v1","","",3,true,true);}
+        static Config defaults(){return new Config("https://api.moonshot.cn/v1","","",3,true,true,false);}
         Config update(JsonObject data){
             String url=base(data.get("base").getAsString());
             String id=data.get("model").getAsString().strip();
@@ -27,7 +27,7 @@ final class Provider {
             if(n<1||n>6||!id.matches("[a-zA-Z0-9.:_/@+~-]{0,180}")||!fresh.matches("[!-~]{0,2048}"))
                 throw new Problem("模型名称、并发数或密钥格式不正确");
             if(fresh.isEmpty()&&url.equals(base)&&!(data.has("clear")&&data.get("clear").getAsBoolean()))fresh=key;
-            return new Config(url,id,fresh,n,data.get("tools").getAsBoolean(),data.get("stream").getAsBoolean());
+            return new Config(url,id,fresh,n,data.get("tools").getAsBoolean(),data.get("stream").getAsBoolean(),data.has("teleport")?data.get("teleport").getAsBoolean():teleport);
         }
         private static String base(String raw){
             var uri=Model.endpoint(raw);

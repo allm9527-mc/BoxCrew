@@ -15,7 +15,7 @@ import net.minecraft.server.players.NameAndId;
 
 final class Hub implements AutoCloseable {
     static volatile Hub current;
-    static final String VERSION="0.4.0";
+    static final String VERSION="0.5.0";
     final MinecraftServer server;
     final Web web;
     final AtomicLong serial=new AtomicLong();
@@ -61,7 +61,7 @@ final class Hub implements AutoCloseable {
         if(!ServerPlayNetworking.canSend(p,BoxCrew.HubWire.ID))return;
         var h=current;
         boolean ready=h!=null&&h.web.config.ready();
-        var features=type.equals("hello")&&h!=null?List.of("plan","agent","warehouse","recipes","delivery","stop"):List.<String>of();
+        var features=type.equals("hello")&&h!=null?List.of("plan","agent","warehouse","recipes","delivery","stop","fleet","survival"):List.<String>of();
         String json=BoxCrew.JSON.toJson(new Reply(type,id,msg,o,ready,features));
         if(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>29000)
             json=BoxCrew.JSON.toJson(new Reply("error",id,"清单过长，请分批提交",null,ready,List.of()));
@@ -158,14 +158,14 @@ final class Hub implements AutoCloseable {
         for(var p:server.getPlayerList().getPlayers()){
             if(p instanceof EntityPlayerMPFake)bots.add(p.nameAndId().name());else count++;
         }
-        return Map.of("players",count,"workers",bots,"activeDeliveries",Bridge.jobs.size());
+        return Map.of("players",count,"workers",bots,"clients",Fleet.members.values().stream().map(m->m.player().nameAndId().name()).sorted().toList(),"activeDeliveries",Bridge.jobs.size());
     }
     Map<String,Object> evidence(ServerPlayer p,Order o){
         var tools=new LinkedHashMap<String,Object>();
         tools.put("materials",o.demand());tools.put("workers",o.bots());
         if(!o.bots().isEmpty()){
-            var stock=Warehouse.scan(o,p);
-            Map<String,Integer> view=stock.displayStock();
+            var stock=Bridge.recent(p,o);
+            Map<String,Integer> view=stock==null?Map.of():stock.items();
             var counts=new LinkedHashMap<String,Integer>();var recipes=new LinkedHashMap<String,String>();
             o.demand().keySet().forEach(k->counts.put(k,view.getOrDefault(k,0)));
             if(o.craft()){
@@ -173,7 +173,8 @@ final class Hub implements AutoCloseable {
                 var plan=new Planner(Bridge.book,Catalog::limit);
                 for(String key:counts.keySet())if(counts.get(key)<o.demand().get(key))recipes.put(key,plan.explain(key,view));
             }
-            tools.put("warehouse_state",Map.of("stock",counts,"emptyBoxes",stock.boxes.size(),"containers",stock.containers));
+            tools.put("warehouse_state",stock==null?Map.of("status","没有本玩家近期的实际开箱记录，库存未知。请勿据此减少材料。"):
+                Map.of("stock",counts,"emptyBoxes",stock.boxes(),"containers",stock.containers(),"observed",stock.time()));
             tools.put("recipes",recipes);
         }
         return tools;
@@ -188,7 +189,7 @@ final class Hub implements AutoCloseable {
                 String desc=switch(name){
                     case "warehouse_state" -> "盘点授权仓区内投影所需物品的现有数量及空潜影盒";
                     case "materials" -> "投影需求清单";case "recipes" -> "缺料的工作台配方";
-                    case "workers" -> "本次任务允许使用的假人";
+                    case "workers" -> "本次任务允许使用的假人或主动接单账号";
                     case "server_status" -> "查看在线人数、假人名称、执行中的配送数";
                     default -> "查看最近的调度状态汇总，不包含玩家指令";
                 };
@@ -219,6 +220,7 @@ final class Hub implements AutoCloseable {
         Bridge.check(!requests.containsKey(id)&&!Bridge.jobs.containsKey(id),"已有任务进行中");
         Bridge.check(now-last.getOrDefault(id,0L)>=(llm?3500:500),"提交过快，请稍后重试");
         last.put(id,now);
+        Fleet.plans.remove(id);
         var original=req.order;original.validate(!original.bots().isEmpty());
         Access.authorize(p,original);
         var cfg=web.config;
@@ -249,7 +251,7 @@ final class Hub implements AutoCloseable {
                     if(current!=this||!requests.remove(id,t)||t.cancelled)return;
                     try{
                         Bridge.check(server.getPlayerList().getPlayer(id)==p&&p.level()==level&&p.isAlive()&&!p.isSpectator(),"玩家状态已改变");
-                        plan.validate(settings.bridge);Access.authorize(p,plan);
+                        plan.validate(settings.bridge);Access.authorize(p,plan);Fleet.approve(p,plan);
                         t.text=summary(plan);t.mark("done","待玩家确认");send(p,"plan",req.id,"模型",plan);
                     }catch(Exception e){t.mark("error","授权或环境已改变");send(p,"error",req.id,t.label,null);}
                 });
@@ -296,7 +298,7 @@ final class Hub implements AutoCloseable {
         var h=current;if(h==null)return;
         var t=h.shipments.get(p.getUUID());if(t==null)return;
         String s=msg.lines().findFirst().orElse("");
-        if(s.startsWith("已交付")||s.startsWith("收货空间"))t.mark("shipping",s);
+        if(s.startsWith("执行中")||s.startsWith("已交付")||s.startsWith("收货空间"))t.mark("shipping",s);
         else if(s.startsWith("任务完成")||s.startsWith("未全部完成")||s.startsWith("任务停止")||s.startsWith("假人背包已满")){
             t.mark(s.startsWith("任务完成")?"done":"error",s);h.shipments.remove(p.getUUID());
         }
@@ -319,14 +321,13 @@ final class Hub implements AutoCloseable {
             var uuid=t.owner;
             if(requests.get(uuid)!=t&&shipments.get(uuid)!=t)throw new Provider.Problem("任务已结束");
             abort(uuid,"管理员已取消");
-            var job=Bridge.jobs.remove(uuid);
-            if(job!=null)Bridge.tell(job.owner,"已停止"+job.retained());
+            Bridge.cancel(uuid,"管理员已取消");
             return true;
         });
     }
     static void disconnect(ServerPlayer p){
         var id=p.getUUID();abort(id,"玩家已离线");
-        Bridge.jobs.remove(id);Bridge.last.remove(id);
+        Bridge.cancel(id,"离线");Fleet.remove(id);Bridge.observed.remove(id);Bridge.last.remove(id);
         var h=current;if(h!=null){h.hello.remove(id);h.last.remove(id);}
     }
     List<Map<String,String>> players(){
@@ -339,7 +340,7 @@ final class Hub implements AutoCloseable {
         for(var u:all.values()){
             if(list.getPlayer(u.id()) instanceof EntityPlayerMPFake)continue;
             var mode=Access.operator(server,u)?"OP":entries.containsKey(u.id())?entries.get(u.id()).mode().name():"DEFAULT";
-            result.add(Map.of("name",u.name(),"uuid",u.id().toString(),"mode",mode,"role",Access.describe(server,entries,u),"online",String.valueOf(list.getPlayer(u.id())!=null)));
+            result.add(Map.of("name",u.name(),"uuid",u.id().toString(),"mode",mode,"role",Access.describe(server,entries,u),"worker",String.valueOf(Fleet.members.containsKey(u.id())),"online",String.valueOf(list.getPlayer(u.id())!=null)));
         }
         return result;
     }

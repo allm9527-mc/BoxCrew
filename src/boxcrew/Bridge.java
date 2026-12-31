@@ -17,8 +17,25 @@ final class Bridge {
     static final Map<UUID,Job> jobs=new LinkedHashMap<>();
     static final Map<UUID,Integer> last=new HashMap<>();
     static Planner.Book book;
-    static void reload(){book=null;}
-    static void clear(){jobs.clear();last.clear();reload();}
+    record Observation(String area,String dimension,String dest,boolean machines,Map<String,Integer> items,int containers,int boxes,long time){}
+    static final Map<UUID,Observation> observed=new HashMap<>();
+    static long serial;
+    static void remember(ServerPlayer p,Order o,Map<String,Integer> stock,int containers,int boxes){
+        observed.put(p.getUUID(),new Observation(o.area(),Fleet.world(p),o.dest(),o.machines(),Map.copyOf(stock),containers,boxes,System.currentTimeMillis()));
+    }
+    static Observation recent(ServerPlayer p,Order o){
+        var s=observed.get(p.getUUID());
+        return s!=null&&s.area.equals(o.area())&&s.dest.equals(o.dest())&&s.machines==o.machines()
+            &&s.dimension.equals(Fleet.world(p))&&System.currentTimeMillis()-s.time<300000?s:null;
+    }
+    static void reload(){book=null;observed.clear();}
+    static Planner.Book recipes(ServerLevel level,boolean craft){
+        if(!craft)return new Planner.Book();
+        if(book==null)book=Catalog.server(level);
+        return book;
+    }
+    static boolean teleport(){return Hub.current!=null&&Hub.current.web.config.teleport();}
+    static void clear(){jobs.clear();last.clear();Fleet.members.clear();Fleet.plans.clear();reload();}
     static void check(boolean ok,String msg){if(!ok)throw new IllegalArgumentException(msg);}
     static void tell(ServerPlayer p,String msg){
         Hub.progress(p,msg);
@@ -32,186 +49,156 @@ final class Bridge {
             var request=BoxCrew.JSON.fromJson(data,BoxCrew.Message.class);
             if("stop".equals(request.op())){
                 Hub.abort(uuid,"玩家停止了调度");
-                var job=jobs.remove(uuid);
-                tell(p,"已停止"+(job==null?"":job.retained()));return;
+                cancel(uuid,"玩家停止");Fleet.remove(uuid);return;
             }
             int tick=p.level().getServer().getTickCount();
             check(tick-last.getOrDefault(uuid,-1000)>=10,"请间隔半秒再试");
             last.put(uuid,tick);
             check(Hub.current==null||!Hub.current.requests.containsKey(uuid),"等待模型调度完成");
-            check(!jobs.containsKey(uuid),"已有任务运行中");
-            check(!p.isSpectator() && p.isAlive(),"请退出旁观模式");
-            var order=request.order();
-            order.validate(true);
-            Access.authorize(p,order);
-            var job=new Job(p,order);
-            var summary=job.inspect();
-            if("inspect".equals(request.op())){tell(p,summary);return;}
-            check("run".equals(request.op()),"任务类型无效");
-            check(job.ready,"没有可发运的货物或空盒，请先盘点");
-            Hub.track(p,order,summary);
+            check(!jobs.containsKey(uuid)&&assigned(uuid)==null,"已有任务运行中");
+            check(!p.isSpectator()&&p.isAlive(),"请退出旁观模式");
+            var order=request.order();order.validate(true);Access.authorize(p,order);
+            boolean inspect="inspect".equals(request.op());
+            check(inspect||"run".equals(request.op()),"任务类型无效");
+            var job=new Job(p,order,inspect);
+            if(!inspect){
+                Hub.track(p,order,"原版交互 · "+order.bots());
+                Fleet.plans.remove(uuid);observed.clear();
+            }
             jobs.put(uuid,job);
-            tell(p,"已开始 · "+order.bots()+"\n"+summary);
+            tell(p,(inspect?"正在逐箱盘点 · ":"已开始 · ")+order.bots());
         }catch(Exception e){tell(p,"未启动 · "+error(e));}
     }
+    static Job assigned(UUID id){
+        for(var j:jobs.values())for(var w:j.team)if(!w.done&&w.player.getUUID().equals(id))return j;
+        return null;
+    }
+    static void cancel(UUID id,String reason){
+        var j=jobs.remove(id);if(j==null)return;
+        j.close();tell(j.owner,"任务停止 · "+reason+j.retained());
+    }
     static void tick(MinecraftServer server){
-        if(jobs.isEmpty()||server.getTickCount()%5!=0)return;
-        var iter=jobs.values().iterator();
-        while(iter.hasNext()){
-            var job=iter.next();
-            var p=server.getPlayerList().getPlayer(job.owner.getUUID());
-            if(p!=job.owner){iter.remove();continue;}
-            try{if(job.tick())iter.remove();}
-            catch(Exception ex){iter.remove();tell(p,"任务停止 · "+error(ex)+job.retained());}
+        for(var j:List.copyOf(jobs.values())){
+            var id=j.owner.getUUID();
+            if(jobs.get(id)!=j)continue;
+            try{if(j.tick()){jobs.remove(id);j.close();}}
+            catch(Exception e){cancel(id,error(e));}
         }
+        if(server.getTickCount()%20==0)for(var m:List.copyOf(Fleet.members.values()))
+            if(m.player().isRemoved()||!m.player().isAlive()||!m.scope().dimension().equals(Fleet.world(m.player())))
+                Fleet.remove(m.player().getUUID());
     }
     static final class Worker {
-        final EntityPlayerMPFake bot;
-        Warehouse.Cell cell;
-        ItemStack box;
-        int waits,readyTick;
-        Worker(EntityPlayerMPFake bot){this.bot=bot;}
-        void go(BlockPos at,int seed){
-            var l=bot.level();
-            Order.loaded(l,at);
-            int[][] offsets={{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
-            for(int dy:new int[]{0,1,-1,2,-2}){
-                for(int i=0;i<8;i++){
-                    int[] off=offsets[(i+seed)%8];
-                    var pos=at.offset(off[0],dy,off[1]);
-                    if(l.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)==null)continue;
-                    var floor=l.getBlockState(pos.below());
-                    if(!l.isEmptyBlock(pos)||!l.isEmptyBlock(pos.above())||
-                       !floor.isCollisionShapeFullBlock(l,pos.below())||floor.getBlock()==Blocks.MAGMA_BLOCK||
-                       !l.getWorldBorder().isWithinBounds(pos))continue;
-                    check(bot.teleportTo(l,pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,Set.of(),bot.getYRot(),0,false),"假人传送被拒绝");
-                    bot.swing(InteractionHand.MAIN_HAND);return;
-                }
-            }
-            throw new IllegalStateException("请在 "+Order.coords(at)+" 旁留出两格高的平坦站位");
+        final ServerPlayer player;
+        final Order order;
+        final BlockPos pad;
+        final Fleet.Member member;
+        final long ticket=++serial;
+        FakeRun run;
+        boolean started,collected,done;
+        int trips,lastTick;
+        String note="";
+        Worker(ServerPlayer player,Order order,BlockPos pad,Fleet.Member member){
+            this.player=player;this.order=order;this.pad=pad;this.member=member;
+        }
+        String name(){return player.nameAndId().name();}
+        void close(){
+            if(run!=null){run.end();run=null;}
+            if(member!=null&&started&&!done)try{Fleet.send(member,"stop",ticket,null,List.of(),"派单已停止");}catch(Exception ignored){}
         }
     }
     static final class Job {
         final ServerPlayer owner;
         final ServerLevel level;
         final Order order;
-        final boolean startedAsOp;
-        final List<Worker> workers=new ArrayList<>();
-        final Map<String,Integer> remaining;
-        int trips,cursor;
-        boolean ready;
-        Job(ServerPlayer p,Order o){
-            owner=p;level=p.level();order=o;
+        final boolean startedAsOp,inspect;
+        final List<Worker> team=new ArrayList<>();
+        final Set<BlockPos> pads=new HashSet<>();
+        String failure;
+        int age;
+        Job(ServerPlayer p,Order o,boolean inspect){
+            owner=p;level=p.level();order=o;this.inspect=inspect;
             startedAsOp=Access.operator(level.getServer(),owner.nameAndId());
-            remaining=new LinkedHashMap<>(o.demand());
-            checkStation();
-            if(o.target()!=null)destination(o.target());
-            for(String name:o.bots()){
-                var b=level.getServer().getPlayerList().getPlayerByName(name);
-                check(b instanceof EntityPlayerMPFake&&b.level()==level&&b.isAlive()&&!b.isSpectator(),"请先在同维度召唤可用的 Carpet 假人 "+name);
-                check(jobs.values().stream().noneMatch(j->j.workers.stream().anyMatch(w->w.bot==b)),"假人正在其他任务中 "+name);
-                workers.add(new Worker((EntityPlayerMPFake)b));
+            Order.loaded(level,o.station());
+            var range=o.range();
+            for(var j:jobs.values())if(j.level==level){
+                var r=j.order.range();
+                check(range[2]<r[0]||r[2]<range[0]||range[3]<r[1]||r[3]<range[1],"该仓区已有任务，请稍候");
             }
-            if(book==null&&order.craft())book=Catalog.server(level);
+            var parts=Split.parts(o.demand(),inspect?1:o.bots().size());
+            for(int i=0;i<parts.size();i++){
+                if(parts.get(i).isEmpty())continue;
+                var name=o.bots().get(i);
+                var actor=level.getServer().getPlayerList().getPlayerByName(name);
+                check(actor!=null&&actor.level()==level&&actor.isAlive()&&actor.gameMode.isSurvival(),"执行者需在同维度生存模式在线 "+name);
+                check(assigned(actor.getUUID())==null&&!jobs.containsKey(actor.getUUID()),"执行者忙碌 "+name);
+                var sub=new Order(o.area(),o.table(),o.dest(),List.of(),o.craft(),o.machines(),parts.get(i));
+                Fleet.Member member=null;BlockPos pad=null;
+                if(actor instanceof EntityPlayerMPFake){
+                    if(!inspect)pad=choosePad(o.station());
+                }else{
+                    check(!inspect,"逐箱盘点请使用假人或本地账号");
+                    Fleet.requirePlan(p,o);
+                    member=Fleet.members.get(actor.getUUID());
+                    check(member!=null&&member.player()==actor&&member.scope().accepts(sub,Fleet.world(actor)),"未接管或仓区、工作台、收货点不匹配 "+name);
+                    Access.authorize(actor,sub);
+                    pad=Order.pos(member.scope().pad());
+                }
+                if(pad!=null){
+                    for(var other:pads)check(other.distSqr(pad)>=9,"请为各账号安排相距至少 3 格的装盒位");
+                    pads.add(pad);
+                }
+                team.add(new Worker(actor,sub,pad,member));
+            }
+            check(!team.isEmpty(),"没有可派发的任务");
         }
-        void checkStation(){
-            var at=order.station();
-            Order.loaded(level,at);
-            check(level.getBlockState(at).getBlock()==Blocks.CRAFTING_TABLE&&owner.mayInteract(level,at),"站点需要是可使用的工作台");
+        BlockPos choosePad(BlockPos at){
+            for(int r=2;r<=6;r++)for(var pos:BlockPos.betweenClosed(at.offset(-r,0,-r),at.offset(r,0,r))){
+                if(Math.max(Math.abs(at.getX()-pos.getX()),Math.abs(at.getZ()-pos.getZ()))!=r)continue;
+                if(!BotPath.floor(level,pos)||level.getBlockEntity(pos.below())!=null||!owner.mayInteract(level,pos))continue;
+                if(pads.stream().anyMatch(q->q.distSqr(pos)<9))continue;
+                if(level.getEntitiesOfClass(net.minecraft.world.entity.player.Player.class,new net.minecraft.world.phys.AABB(pos)).isEmpty())
+                    return pos.immutable();
+            }
+            throw new IllegalArgumentException("工作台周围找不到独立放盒位");
         }
-        BaseContainerBlockEntity destination(BlockPos pos){
-            Order.loaded(level,pos);
-            var e=level.getBlockEntity(pos);
-            check((e instanceof BarrelBlockEntity||e instanceof ChestBlockEntity)
-                &&Warehouse.usable(owner,(BaseContainerBlockEntity)e),"收货点应为可使用的箱子或木桶");
-            return (BaseContainerBlockEntity)e;
-        }
-        Planner planner(){
-            if(book==null&&order.craft())book=Catalog.server(level);
-            return new Planner(order.craft()?book:new Planner.Book(),Catalog::limit);
-        }
-        String inspect(){
-            var w=Warehouse.scan(order,owner);
-            var plan=planner();
-            var b=plan.next(remaining,w.stock,27,order.craft());
-            ready=(!b.cargo.isEmpty()&&!w.boxes.isEmpty())||w.preferShell(remaining)!=null;
-            return summary(w.containers,w.skipped,w.boxes.size(),remaining,w.displayStock(),b,plan,order.craft())+(w.preferShell(remaining)==null?"":"\n同种普通空盒可作运输盒，卸货后计入投影材料。");
-        }
-        String retained(){
-            var bots=workers.stream().filter(w->w.box!=null).map(w->w.bot.getGameProfile().name()).toList();
-            return " · 已交付 "+trips+" 盒"+(bots.isEmpty()?"":" · 在途盒请查假人背包 "+bots);
+        String retained(){return " · 已交付 "+trips()+" 盒，请检查执行者背包及装盒位 "+pads.stream().map(Order::coords).toList();}
+        int trips(){return team.stream().mapToInt(w->w.run==null?w.trips:w.run.trips).sum();}
+        void close(){for(var w:team)w.close();}
+        void progress(Worker w,String msg){
+            if(!msg.startsWith("任务完成")&&!msg.startsWith("容器 ")&&!msg.startsWith("未全部完成"))
+                tell(owner,"执行中 · "+w.name()+" · "+msg.lines().findFirst().orElse(""));
         }
         boolean tick(){
-            check(!startedAsOp||Access.operator(level.getServer(),owner.nameAndId()),"OP 权限已撤销，请重新申请任务");
-            check(owner.level()==level&&owner.isAlive()&&!owner.isSpectator(),"玩家离线、死亡或更换维度");
-            int start=cursor;
+            check(failure==null,failure);
+            check(!startedAsOp||Access.operator(level.getServer(),owner.nameAndId()),"OP 权限已撤销");
+            check(owner.level()==level&&owner.isAlive()&&!owner.isRemoved()&&!owner.isSpectator(),"玩家离线、死亡或更换维度");
+            check(++age<72000,"单次执行已达一小时");
             int now=level.getServer().getTickCount();
-            boolean loaded=false,delivered=false;
-            Warehouse snapshot=null;
-            for(int k=0;k<workers.size();k++){
-                int i=(start+k)%workers.size();
-                var w=workers.get(i);
-                check(w.bot.isAlive()&&!w.bot.isRemoved()&&w.bot.level()==level&&!w.bot.isSpectator(),"假人状态改变");
-                if(w.box!=null){
-                    if(now<w.readyTick)continue;
-                    var to=order.target();
-                    if(w.waits==0||w.waits%40==0)w.go(to==null?owner.blockPosition():to,i);
-                    boolean sent;
-                    if(to==null){
-                        if(w.bot.distanceToSqr(owner)>36){w.waits=0;continue;}
-                        sent=Warehouse.deliver(w.cell,w.box,owner.getInventory(),36);
-                    }else{
-                        var c=destination(to);
-                        sent=Warehouse.deliver(w.cell,w.box,c,c.getContainerSize());
-                        var other=Order.partner(level,to);
-                        if(!sent&&!other.equals(to))sent=Warehouse.deliver(w.cell,w.box,destination(other),27);
-                    }
-                    if(!sent){
-                        if(w.waits++%80==0)tell(owner,"收货空间不足，等待空位"+retained());
-                        continue;
-                    }
-                    w.box=null;w.cell=null;w.waits=0;trips++;delivered=true;
-                    tell(owner,"已交付 "+trips+" 盒 · "+w.bot.getGameProfile().name()+" · 待装 "+remaining.size()+" 种");
-                    continue;
+            boolean canStart=true;
+            for(var w:team){
+                if(w.done)continue;
+                check(w.player.isAlive()&&!w.player.isRemoved()&&w.player.level()==level&&w.player.gameMode.isSurvival(),"执行者状态改变 "+w.name());
+                if(!w.started){
+                    if(!canStart)continue;
+                    w.started=true;w.lastTick=now;
+                    if(w.member==null)w.run=new FakeRun(owner,(EntityPlayerMPFake)w.player,w.order,!inspect,w.pad,pads,s->progress(w,s));
+                    else Fleet.send(w.member,"work",w.ticket,w.order,pads.stream().map(Order::coords).toList(),owner.nameAndId().name());
+                    progress(w,inspect?"开始盘点":"开始备料 · 装盒位 "+Order.coords(w.pad));
                 }
-                if(remaining.isEmpty()||loaded)continue;
-                checkStation();
-                // At most one warehouse read and one new shipment per dispatch interval.
-                if(snapshot==null)snapshot=Warehouse.scan(order,owner);
-                var wh=snapshot;
-                if(wh.boxes.isEmpty())continue;
-                var shell=wh.preferShell(remaining);
-                var cell=Warehouse.free(w.bot.getInventory(),36,wh.boxes.getFirst().get());
-                if(cell==null)continue;
-                int slots=0;
-                for(var e:remaining.entrySet()){
-                    int cap=Catalog.limit(e.getKey());
-                    if(cap>0)slots+=(e.getValue()+cap-1)/cap;
-                }
-                int free=(int)workers.stream().filter(worker->worker.box==null).count();
-                int share=Math.clamp((slots+free-1)/free,1,27);
-                if(wh.boxes.size()<free)share=27;
-                var b=planner().next(remaining,wh.stock,share,order.craft());
-                if(b.cargo.isEmpty()&&shell==null)break;
-                for(var s:b.steps)Catalog.verify(level,s);
-                w.go(order.station(),i);
-                var packed=b.cargo.isEmpty()?wh.stageEmpty(cell,shell):wh.stage(b,cell);
-                wh.commit();w.cell=cell;w.box=packed;
-                w.readyTick=now+Math.max(15,workers.size()*5);
-                loaded=true;cursor=(i+1)%workers.size();
-                b.cargo.forEach((id,n)->Planner.add(remaining,id,-n));
-                if(shell!=null)Planner.add(remaining,shell,-1);
+                if(w.run!=null){
+                    if(w.run.tick()){
+                        check(w.run.completed,w.name()+" · "+w.run.result);
+                        w.done=true;w.trips=w.run.trips;
+                        if(inspect)tell(owner,w.run.result);
+                        w.close();
+                    }else w.collected=w.run.collected;
+                }else check(now-w.lastTick<300,"接单客户端失去响应 "+w.name());
+                if(!w.done&&!w.collected)canStart=false;
             }
-            if(workers.stream().anyMatch(w->w.box!=null))return false;
-            if(remaining.isEmpty()){tell(owner,"任务完成 · 共交付 "+trips+" 盒");return true;}
-            if(delivered)return false;
-            if(snapshot!=null&&workers.stream().anyMatch(w->Warehouse.free(w.bot.getInventory(),36,new ItemStack(Items.SHULKER_BOX))!=null)){
-                var plan=planner();
-                var b=plan.next(remaining,snapshot.stock,27,order.craft());
-                var info=summary(snapshot.containers,snapshot.skipped,snapshot.boxes.size(),remaining,snapshot.displayStock(),b,plan,order.craft());
-                tell(owner,"未全部完成 · 缺料或缺空盒 · 已交付 "+trips+" 盒\n"+info);return true;
-            }
-            tell(owner,"假人背包已满"+retained());return true;
+            if(!team.stream().allMatch(w->w.done))return false;
+            if(!inspect)tell(owner,"任务完成 · 共交付 "+trips()+" 盒 · "+team.stream().map(w->w.name()+" × "+w.trips).toList());
+            return true;
         }
     }
     static String summary(int count,int skipped,int boxes,Map<String,Integer> demand,Map<String,Integer> stock,Planner.Batch b,Planner plan,boolean craft){

@@ -26,7 +26,7 @@ public final class Client implements ClientModInitializer {
     static void scan(){
         world();
         if(!ClientPlayNetworking.canSend(BoxCrew.HubWire.ID)){
-            service=ClientPlayNetworking.canSend(BoxCrew.Wire.ID)?"仅支持旧版配送":"没有发现 BoxCrew 调度接口";return;
+            service=ClientPlayNetworking.canSend(BoxCrew.Wire.ID)?"旧版服务已禁用，请升级":"没有发现 BoxCrew 调度接口";return;
         }
         service="查询服务器能力…";
         ClientPlayNetworking.send(new BoxCrew.HubWire(BoxCrew.JSON.toJson(new Hub.Request("hello",0,"",null))));
@@ -36,7 +36,7 @@ public final class Client implements ClientModInitializer {
         plan=selected;signature=cfg.signature();
         var lines=new StringBuilder(source+"清单 · "+plan.demand().size()+" 种 / "+
             plan.demand().values().stream().mapToLong(n->n).sum()+" 件 · "+(plan.craft()?"允许合成":"仅现货")+"\n");
-        lines.append(cfg.bridge?"假人 "+plan.bots():"使用当前账号").append(" · 送往 ").append(cfg.dest.isBlank()?"本人背包":cfg.dest).append('\n');
+        lines.append(cfg.bridge?"执行者 "+plan.bots():"使用当前账号").append(" · 送往 ").append(cfg.dest.isBlank()?"本人背包":cfg.dest).append('\n');
         plan.demand().forEach((k,n)->lines.append(Catalog.item(k).getDefaultInstance().getHoverName().getString()).append(" × ").append(n).append("  ").append(k).append('\n'));
         message(lines.toString());
     }
@@ -75,6 +75,7 @@ public final class Client implements ClientModInitializer {
     }
     static void stop(){
         generation++;busy=false;
+        Volunteer.leave(true);
         if(run!=null){run.end();run=null;}
         if(mc().player!=null&&ClientPlayNetworking.canSend(BoxCrew.Wire.ID))send("stop",null);
         message("已停止。请检查背包、光标、装盒位及在途货物");
@@ -123,7 +124,10 @@ public final class Client implements ClientModInitializer {
         world();cfg.save();
         if(plan==null||!signature.equals(cfg.signature()))throw new IllegalArgumentException("请按当前设置重新生成清单");
         if(run!=null||busy)throw new IllegalArgumentException("已有操作进行中");
+        if(!cfg.bridge&&!Volunteer.session.isEmpty())throw new IllegalArgumentException("请先退出接管");
         if(cfg.bridge){
+            if(mc().getSingleplayerServer()==null&&!features.contains("survival"))
+                throw new IllegalStateException("请将服务端更新到原版交互版本并重新检测");
             send(execute?"run":"inspect",plan);
             message("正在请求服务器…");
         }else{
@@ -152,13 +156,16 @@ public final class Client implements ClientModInitializer {
         fi.dy.masa.malilib.event.RenderEventHandler.getInstance().registerWorldLastRenderer(Stations.INSTANCE);
         var open=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.boxcrew.panel",GLFW.GLFW_KEY_F7,KeyMapping.Category.MISC));
         var stopKey=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.boxcrew.stop",GLFW.GLFW_KEY_F8,KeyMapping.Category.MISC));
+        ClientPlayNetworking.registerGlobalReceiver(BoxCrew.FleetWire.ID,(pkt,ctx)->Volunteer.receive(pkt.data()));
         ClientPlayNetworking.registerGlobalReceiver(BoxCrew.Wire.ID,(pkt,ctx)->{
+            if(pkt.data().startsWith("接管失败"))Volunteer.leave(false);
             if(pkt.data().startsWith("已开始 · "))plan=null;
             message(pkt.data());
         });
         ClientPlayNetworking.registerGlobalReceiver(BoxCrew.HubWire.ID,(pkt,ctx)->remote(pkt.data()));
         ClientPlayConnectionEvents.JOIN.register((c,s,m)->{connectedTicks=0;service="正在检测服务器…";});
         ClientPlayConnectionEvents.DISCONNECT.register((c,m)->{
+            Volunteer.leave(false);
             if(run!=null)run.end();
             Stations.clear();ContextData.reset();
             hub=false;ready=false;features=List.of();service="未连接";connectedTicks=0;
@@ -169,14 +176,15 @@ public final class Client implements ClientModInitializer {
             if(++connectedTicks==4||connectedTicks==50&&!hub)scan();
             if(connectedTicks%400==0&&hub&&!busy)scan();
             if(m.player.tickCount%5==0)Stations.update(m);
+            Volunteer.tick();
             while(stopKey.consumeClick())stop();
             while(open.consumeClick())if(m.screen==null&&run==null)m.setScreen(new Panel(null));
             if(run!=null){
                 try{
                     if(com.mojang.blaze3d.platform.InputConstants.isKeyDown(m.getWindow(),GLFW.GLFW_KEY_F8)){stop();return;}
-                    if(run.tick()){run.end();run=null;}
-                }catch(Exception ex){run.end();run=null;fail(ex);}
-                catch(LinkageError ex){try{run.end();}catch(LinkageError ignored){}run=null;message("模组 API 不兼容，已停止，请检查 Baritone 版本");}
+                    if(run.tick()){Volunteer.finish(run.completed,run.result);run.end();run=null;}
+                }catch(Exception ex){Volunteer.finish(false,Bridge.error(ex));run.end();run=null;fail(ex);}
+                catch(LinkageError ex){Volunteer.finish(false,"模组 API 不兼容");try{run.end();}catch(LinkageError ignored){}run=null;message("模组 API 不兼容，已停止，请检查 Baritone 版本");}
             }
         });
     }

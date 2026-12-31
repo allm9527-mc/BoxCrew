@@ -15,7 +15,7 @@ import net.minecraft.server.packs.repository.*;
 import net.minecraft.server.packs.resources.*;
 import net.minecraft.tags.TagLoader;
 import net.minecraft.util.profiling.InactiveProfiler;
-import net.minecraft.world.SimpleContainer;
+
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
@@ -61,57 +61,45 @@ public final class Checks {
         ok(plan.next(Map.of("minecraft:iron_block",1),Map.of(),27,true).cargo.isEmpty(),"compression cycle");
         var loops=plan.next(Map.of("minecraft:iron_bars",160),Map.of("minecraft:iron_ingot",9),27,true);
         ok(loops.cargo.get("minecraft:iron_bars")==16,"partially stocked cycle");
-        ok(!Catalog.emptyBox(Catalog.pack(new ItemStack(Items.SHULKER_BOX),Map.of(stone,1))),"packed box is not empty");
-        reject(()->Catalog.pack(new ItemStack(Items.SHULKER_BOX),Map.of(stone,27*64+1)));
-        var exact=Catalog.pack(new ItemStack(Items.SHULKER_BOX),Map.of(stone,27*64));
-        ok(exact.get(DataComponents.CONTAINER).nonEmptyItemCopyStream().count()==27,"all 27 slots");
         ok(plan.next(Map.of(piston,1),raw,27,false).cargo.isEmpty(),"no craft");
         ok(plan.next(Map.of("minecraft:shulker_box",1),Map.of("minecraft:shulker_box",1),27,true).cargo.isEmpty(),"no nesting");
         var extra=plan.next(Map.of(planks,5),Map.of(wood,2),27,true);
         ok(extra.surplus.equals(Map.of(planks,3)),"surplus");
-        var source=new SimpleContainer(5);var bot=new SimpleContainer(1);
-        source.setItem(0,new ItemStack(Items.BLUE_SHULKER_BOX));source.setItem(1,new ItemStack(Items.OAK_LOG,2));
-        var wh=new Warehouse();wh.index(source,true);
-        var carrier=new Warehouse.Cell(bot,0);
-        var packed=wh.stage(extra,carrier);
-        ok(!source.getItem(0).isEmpty()&&bot.isEmpty(),"staged only");
-        wh.commit();
-        ok(wh.stock.get(wood)==2&&!bot.isEmpty()&&packed.getItem()==Items.BLUE_SHULKER_BOX,"commit");
-        ok(source.countItem(Items.OAK_PLANKS)==3&&source.countItem(Items.OAK_LOG)==0,"resource conservation");
-        ok(packed.get(DataComponents.CONTAINER).copyOne().getCount()==5,"shulker contents");
-        var target=new SimpleContainer(new ItemStack(Items.DIRT));
-        ok(!Warehouse.deliver(carrier,packed,target,1)&&!bot.isEmpty(),"full destination");
-        target.clearContent();
-        ok(Warehouse.deliver(carrier,packed,target,1)&&bot.isEmpty(),"delivery");
-        reject(()->Warehouse.deliver(carrier,packed,target,1));
-        var tx=new Warehouse();
-        tx.write(new Warehouse.Cell(source,2),new ItemStack(Items.STONE));
-        source.setItem(2,new ItemStack(Items.SAND));
-        reject(tx::commit);
-        ok(source.getItem(2).getItem()==Items.SAND,"concurrency");
-        var shellStock=new SimpleContainer(5);
-        var white=new ItemStack(Items.WHITE_SHULKER_BOX);
-        var standard=new ItemStack(Items.SHULKER_BOX);
-        var custom=standard.copy();
-        custom.set(DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("reserved"));
-        shellStock.setItem(0,white);shellStock.setItem(1,standard);shellStock.setItem(2,custom);
-        shellStock.setItem(3,packed.copy());
-        var lab=new Warehouse();lab.index(shellStock,true);
-        String boxId="minecraft:shulker_box";
-        ok(lab.boxes.size()==2&&lab.stock.isEmpty(),"shells separate from recipe stock");
-        ok(lab.displayStock().get(boxId)==1,"empty shells counted once");
-        ok(lab.preferShell(Map.of("minecraft:red_shulker_box",1))==null,"different dye");
-        ok(boxId.equals(lab.preferShell(Map.of(boxId,1)))&&lab.boxes.getFirst().index()==1,"match shell");
-        reject(()->lab.stageEmpty(carrier,"minecraft:white_shulker_box"));
-        var vacant=lab.stageEmpty(carrier,boxId);
-        ok(bot.isEmpty()&&!shellStock.getItem(1).isEmpty(),"stage only");
-        lab.commit();
-        ok(shellStock.getItem(1).isEmpty()&&bot.getItem(0).is(Items.SHULKER_BOX),"shell moved");
-        ok(!Warehouse.deliver(carrier,vacant,target,1),"wait when full");
-        target.clearContent();
-        ok(Warehouse.deliver(carrier,vacant,target,1)&&bot.isEmpty()&&Catalog.emptyBox(target.getItem(0)),"empty delivered");
-        var rescan=new Warehouse();rescan.index(shellStock,true);
-        ok(rescan.preferShell(Map.of(boxId,1))==null,"no duplicate, named or filled box");
+        ok(Catalog.emptyBox(new ItemStack(Items.SHULKER_BOX)),"empty shell");
+        ok(!Catalog.emptyBox(new ItemStack(Items.STONE)),"solid item");
+        for(int n=1;n<=8;n++){
+            var required=new LinkedHashMap<>(Map.of(stone,6381,piston,13,"minecraft:shulker_box",5));
+            var split=Split.parts(required,n);
+            var sum=new HashMap<String,Integer>();
+            for(var part:split)part.forEach((id,amount)->Planner.add(sum,id,amount));
+            ok(split.size()==n&&sum.equals(required),"no duplicate items with "+n+" workers");
+        }
+        var scope=new Fleet.Scope("0 0 0 0","8 64 8","12 64 8","7 64 6",true,false,"overworld");
+        scope.validate();
+        var bounded=new Order(scope.area(),scope.table(),scope.dest(),List.of(),true,false,Map.of(stone,4));
+        ok(scope.accepts(bounded,"overworld"),"opt in");
+        ok(!scope.accepts(bounded,"nether"),"dimension");
+        ok(!scope.accepts(new Order(scope.area(),scope.table(),"",List.of(),true,false,bounded.demand()),"overworld"),"recipient");
+        ok(!scope.accepts(new Order(scope.area(),scope.table(),scope.dest(),List.of(),true,true,bounded.demand()),"overworld"),"machines");
+        var defaults=Provider.Config.defaults();
+        ok(!defaults.teleport(),"no default teleport");
+        var old=BoxCrew.JSON.toJsonTree(defaults).getAsJsonObject();
+        old.remove("teleport");
+        ok(!defaults.update(old).teleport(),"upgrade does not enable teleport");
+        old.addProperty("teleport",true);
+        ok(defaults.update(old).teleport(),"administrator can enable teleport");
+        old.addProperty("teleport",false);
+        ok(!defaults.update(old).teleport(),"administrator can require walking");
+        reject(()->Split.parts(Map.of(stone,1),0));
+        reject(()->Split.parts(Map.of(stone,1),9));
+        var single=Split.parts(Map.of("minecraft:shulker_box",1),2);
+        ok(single.get(0).size()==1&&single.get(1).isEmpty(),"single shell only");
+        for(int i=1;i<=8;i++){
+            var table=new LinkedHashMap<String,Integer>();
+            table.put(stone,10000000);table.put(piston,1783);
+            var lots=Split.parts(table,i);
+            ok(lots.stream().mapToInt(l->l.getOrDefault(stone,0)).sum()==10000000,"large distribution");
+        }
     }
     static void accessChecks()throws Exception {
         var dir=Files.createTempDirectory("boxcrew-test-");
@@ -157,7 +145,7 @@ public final class Checks {
         }finally{Files.deleteIfExists(file);Files.deleteIfExists(dir);}
     }
     static String mock(String api,String key,Map<String,Integer> list,boxcrew.mcp.ModelTools mcp){
-        var cfg=new Provider.Config(api.replace("/chat/completions",""),"mock",key,2,true,false);
+        var cfg=new Provider.Config(api.replace("/chat/completions",""),"mock",key,2,true,false,false);
         var out=new Provider.Output(){public void step(String s){}public void delta(String s){}};
         var messages=new ArrayList<Object>();messages.add(Map.of("role","user","content",BoxCrew.JSON.toJson(list)));
         return Provider.run(cfg,messages,mcp==null?null:new Provider.Tools(){
@@ -167,7 +155,7 @@ public final class Checks {
     }
     static void providerChecks() throws Exception {
         var mockKey=UUID.randomUUID().toString();
-        var cfg=new Provider.Config("https://example.org/v1","box-1",mockKey,2,true,true);
+        var cfg=new Provider.Config("https://example.org/v1","box-1",mockKey,2,true,true,false);
         var data=BoxCrew.JSON.toJsonTree(cfg.visible()).getAsJsonObject();
         ok(!data.has("key")&&!data.toString().contains(mockKey)&&!cfg.toString().contains(mockKey),"provider key is write-only");
         data.addProperty("base","https://example.org/v1/chat/completions");

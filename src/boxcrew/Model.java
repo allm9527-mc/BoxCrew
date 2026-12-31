@@ -8,11 +8,11 @@ import java.util.concurrent.*;
 
 final class Model {
     static final String SYSTEM="""
-        你是 Minecraft 投影备料调度员。输入是指令、材料 ID 到需求量的表、允许的假人名和是否可合成。
+        你是 Minecraft 投影备料调度员。输入是指令、材料 ID 到需求量的表、允许的假人或接单账号名和是否可合成。
         只返回一个 JSON 对象，无 Markdown。允许的字段如下。
         {"priority":["minecraft:piston"],"only":[],"exclude":[],"counts":{},"workers":[],"craft":true}
         priority 是优先备料顺序。only 非空时只取这些物品。exclude 排除这些物品。
-        counts 可按用户要求减少某物品数量，不能超过清单。workers 是参与配送的假人按调度先后排列，
+        counts 可按用户要求减少某物品数量，不能超过清单。workers 是参与配送的假人或接单账号按调度先后排列，
         空数组表示用全部，不能编造名字。craft 只在用户禁止合成时为 false。
         没有明确要求只取部分时必须保留完整清单。物品名使用提供的精确 ID。不要输出命令、解释或坐标。
         """;

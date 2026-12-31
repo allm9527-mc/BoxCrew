@@ -33,19 +33,6 @@ final class Catalog {
             && s.getOrDefault(DataComponents.CONTAINER,ItemContainerContents.EMPTY).nonEmptyItemCopyStream().findAny().isEmpty()
             && !s.has(DataComponents.CUSTOM_NAME)&&!s.has(DataComponents.CUSTOM_DATA);
     }
-    static ItemStack pack(ItemStack shell,Map<String,Integer> cargo){
-        if(!emptyBox(shell))throw new IllegalArgumentException("请提供无自定义名称的空潜影盒");
-        List<ItemStack> list=new ArrayList<>();
-        cargo.forEach((id,n)->{
-            int cap=limit(id);
-            if(cap<=0)throw new IllegalArgumentException("无法装入潜影盒 "+id);
-            for(int i=0;i<n;i+=cap)list.add(new ItemStack(item(id),Math.min(n-i,cap)));
-        });
-        if(list.isEmpty()||list.size()>27)throw new IllegalArgumentException("装盒数量异常");
-        var result=shell.copy();
-        result.set(DataComponents.CONTAINER,ItemContainerContents.fromItems(list));
-        return result;
-    }
     static boolean allowedIngredient(Item i){
         return i!=Items.AIR && i.canFitInsideContainerItems() && i.getCraftingRemainder()==null;
     }
@@ -86,18 +73,6 @@ final class Catalog {
                 book.putRule(new Planner.Rule(id(out),out.getCount(),grid));
         }
         book.sortRules(); return book;
-    }
-
-    static void verify(ServerLevel level,Planner.Step s){
-        var input=CraftingInput.of(3,3,s.grid().stream().map(x->x.isEmpty()?ItemStack.EMPTY:new ItemStack(item(x))).toList());
-        var recipe=level.recipeAccess().getRecipeFor(RecipeType.CRAFTING,input,level)
-            .orElseThrow(()->new IllegalStateException("配方已变更 "+s.rule().output())).value();
-        if(recipe.getClass()!=ShapedRecipe.class&&recipe.getClass()!=ShapelessRecipe.class)
-            throw new IllegalStateException("工作台配方冲突");
-        var result=recipe.assemble(input);
-        if(!plain(result)||!id(result).equals(s.rule().output())||result.getCount()!=s.rule().count()
-            ||recipe.getRemainingItems(input).stream().anyMatch(i->!i.isEmpty()))
-            throw new IllegalStateException("工作台产物不一致 "+s.rule().output());
     }
 
     static List<String> ingredient(JsonElement el){
