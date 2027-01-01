@@ -69,8 +69,10 @@ final class Walker {
     }
     void look(Vec3 point){
         var d=point.subtract(p.getEyePosition());
-        p.setYRot((float)Math.toDegrees(Math.atan2(-d.x,d.z)));
-        p.setXRot((float)-Math.toDegrees(Math.atan2(d.y,Math.hypot(d.x,d.z))));
+        double yaw=Math.toDegrees(Math.atan2(-d.x,d.z));
+        double pitch=-Math.toDegrees(Math.atan2(d.y,Math.hypot(d.x,d.z)));
+        // Entity.turn takes mouse deltas in units of 0.15 degrees.
+        p.turn(Math.IEEEremainder(yaw-p.getYRot(),360.0)/0.15,(pitch-p.getXRot())/0.15);
     }
     BlockHitResult ray(Vec3 from,BlockPos at,boolean top){
         Vec3 to=at.getCenter().add(0,top?0.49:0,0);

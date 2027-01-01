@@ -97,7 +97,14 @@ abstract class MenuRun {
     }
 
     ItemStack inv(int index){return p.getInventory().getItem(index);}
-    void select(int i){p.getInventory().setSelectedSlot(i);}
+    abstract void chooseHotbar(int slot);
+    int selectionWait;
+    boolean select(int slot){
+        if(p.getInventory().getSelectedSlot()==slot){selectionWait=0;return true;}
+        if(selectionWait++==0)chooseHotbar(slot);
+        check(selectionWait<20,"切换快捷栏超时，已停止");
+        return false;
+    }
     static boolean validHand(ItemStack held){
         return held.isEmpty()||held.is(ItemTags.PICKAXES)&&held.getMaxDamage()-held.getDamageValue()>1;
     }
@@ -111,7 +118,7 @@ abstract class MenuRun {
         resetPath();
         if(digging)stopDig();
         if(p.containerMenu==menu&&menu!=null)closeMenu();
-        select(original);
+        if(completed&&p.isAlive()&&p.getInventory().getSelectedSlot()!=original)chooseHotbar(original);
     }
     boolean tick(){
         check(p.level()==level&&p.isAlive()&&!p.isSpectator()&&!p.isPassenger()&&(!execute||!p.isCreative()),"玩家状态改变");
@@ -131,7 +138,7 @@ abstract class MenuRun {
                 if(age==0){
                     check(p.containerMenu==p.inventoryMenu,"出现额外容器界面");
                     check(inv(7).isEmpty()&&p.getOffhandItem().isEmpty(),"请保持第 8 格及副手为空");
-                    select(7);
+                    if(!select(7))return false;
                     var hit=approach(pos,false);
                     if(hit==null)return false;
                     resetPath();
@@ -385,7 +392,7 @@ abstract class MenuRun {
     }
     boolean place(){
         if(turn==0){
-            checkPad();select(8);
+            checkPad();if(!select(8))return false;
             check(Catalog.emptyBox(inv(8)),"未取得空盒");
             var hit=approach(pad.below(),true);
             if(hit==null)return false;
@@ -416,7 +423,7 @@ abstract class MenuRun {
             resetPath();stopDig();digging=false;wait=0;delay=6;return true;
         }
         check(level.getBlockState(pad).getBlock()==shell,"只允许回收本次放置的盒子");
-        check(++wait<300,"回收超时 "+Order.coords(pad));tool();select(0);
+        check(++wait<300,"回收超时 "+Order.coords(pad));tool();if(!select(0))return false;
         var hit=approach(pad,false);
         if(hit==null)return false;
         digging=true;dig(hit,turn++==0);

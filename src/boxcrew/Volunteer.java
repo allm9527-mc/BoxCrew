@@ -26,7 +26,7 @@ final class Volunteer {
     static void toggle(){
         world();
         if(!session.isEmpty()){leave(true);message("已退出接管");return;}
-        check(hub&&features.contains("fleet")&&ClientPlayNetworking.canSend(BoxCrew.FleetWire.ID),"该服务器未开放账号接单");
+        check(hub&&features.contains("player_actions")&&features.contains("fleet")&&ClientPlayNetworking.canSend(BoxCrew.FleetWire.ID),"该服务器未开放账号接单");
         check(!busy&&run==null,"请先停止现有任务");
         check(!cfg.dest.isBlank()&&!cfg.pad.isBlank(),"接单需填写固定收货箱和放盒空位");
         LocalRun.checkBaritone();

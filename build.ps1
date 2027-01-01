@@ -42,19 +42,12 @@ function Invoke-BoxCrewCompiler([string[]]$Sources,[string]$Target,[string]$Clas
     if ($LASTEXITCODE) {throw "Compilation failed ($LASTEXITCODE)"}
 }
 Invoke-BoxCrewCompiler $files $classes ($cp -join ';')
-& "$Jdk\bin\jar.exe" "-J-Djava.io.tmpdir=$Out" --create --file "$Out\boxcrew-0.6.0+26.1.2.jar" -C $classes . -C "$PSScriptRoot\resources" .
+$candidate = "$classes.jar"
+& "$Jdk\bin\jar.exe" "-J-Djava.io.tmpdir=$Out" --create --file $candidate -C $classes . -C "$PSScriptRoot\resources" .
 if ($LASTEXITCODE) {throw 'Packaging failed'}
+& "$Jdk\bin\java.exe" "-Dfile.encoding=UTF-8" "$PSScriptRoot\checks\InteractionAudit.java" $candidate "$PSScriptRoot\checks\interaction-api.txt"
+if ($LASTEXITCODE) { throw 'Interaction audit failed' }
 if ($Test) {
-    # Regression guard for the former inventory mutation and direct block paths.
-    foreach ($source in $files) {
-        $sourceText = Get-Content -Raw -LiteralPath $source
-        if ($sourceText -match '\.(setItem|setCount|setCarried|addItem|removeItem|grow|shrink|setBlock|destroyBlock|setPos|setDeltaMovement)\s*\(|\.set\s*\(\s*DataComponents\.CONTAINER\b') {
-            throw "Direct mutation found in $source"
-        }
-        if ($sourceText -match '\.teleportTo\(' -and (Split-Path $source -Leaf) -ne 'BotPath.java') {
-            throw "Unexpected teleport in $source"
-        }
-    }
     $testFiles = @(Get-ChildItem "$PSScriptRoot\tests" -Recurse -Filter '*.java' | ForEach-Object FullName)
     $testPath = (@($classes)+$cp) -join ';'
     Invoke-BoxCrewCompiler $testFiles $classes $testPath
@@ -64,4 +57,6 @@ if ($Test) {
         if ($LASTEXITCODE) {throw 'Tests failed'}
     } finally {Pop-Location}
 }
-Write-Output "$Out\boxcrew-0.6.0+26.1.2.jar"
+$artifact = "$Out\boxcrew-0.7.0+26.1.2.jar"
+Move-Item -LiteralPath $candidate -Destination $artifact -Force
+Write-Output $artifact

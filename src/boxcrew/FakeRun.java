@@ -25,13 +25,14 @@ final class FakeRun extends MenuRun {
     int pickupBefore=-1,throwAge;
     FakeRun(ServerPlayer owner,EntityPlayerMPFake bot,Order o,boolean execute,BlockPos pad,Set<BlockPos> reserved,Consumer<String> event){
         super(bot,o,execute,pad,Bridge.recipes(bot.level(),o.craft()),reserved);
-        this.owner=owner;this.bot=bot;this.event=event;world=bot.level();path=new BotPath(bot);
+        this.owner=owner;this.bot=bot;this.event=event;world=bot.level();path=new BotPath(owner,bot);
         check(bot.gameMode.isSurvival()&&bot.containerMenu==bot.inventoryMenu,"假人应在生存模式并关闭其他容器");
         scan();
     }
     void validatePlayer(){
         check(!bot.isRemoved()&&bot.gameMode.isSurvival()&&world==owner.level(),"假人已离开或不再处于生存模式");
     }
+    void chooseHotbar(int slot){path.keys.setSlot(slot+1);}
     void closeMenu(){bot.closeContainer();}
     void resetPath(){path.reset();}
     BlockHitResult approach(BlockPos pos,boolean top){return path.approach(pos,top);}

@@ -51,7 +51,7 @@
 <label for="model">使用模型</label><div class="line"><input id="model" placeholder="手动输入或从列表选择" maxlength="180" autocomplete="off"><button type="button" id="pull"><i data-i="refresh"></i>拉取模型列表</button></div>
 <select id="models" aria-label="可用模型列表" hidden></select>
 <hr><h2>假人移动</h2>
-<label class="switch"><div>允许假人传送<p>默认步行。打开后允许 Carpet 假人传送到安全站位。取料、合成、装盒仍需原版交互，真人始终步行。</p></div><input type="checkbox" id="teleport"></label>
+<label class="switch"><div>允许假人传送<p>默认关闭。发起者有原版传送权限时，仅允许本次任务的 Carpet 假人传送到同维度安全站位。无权限或传送失败则步行。真人始终步行。</p></div><input type="checkbox" id="teleport"></label>
 <hr><h2>工作流</h2><div class="switch"><div>最大并发数<p>玩家和 Web 共用队列，最多额外排队 24 个请求。</p></div><select id="parallel" aria-label="最大并发数"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
 <label class="switch"><div>实时流式响应<p>通过 SSE 接收模型输出，接口不支持时可关闭。</p></div><input type="checkbox" id="stream"></label>
 <label class="switch"><div>允许只读工具<p>模型可按权限查询材料、库存、配方或运行状态。最多 5 轮，合计 8 次工具调用。</p></div><input type="checkbox" id="tools"></label>

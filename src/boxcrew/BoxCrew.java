@@ -11,15 +11,15 @@ import net.minecraft.resources.Identifier;
 public final class BoxCrew implements ModInitializer {
     static final Gson JSON=new GsonBuilder().disableHtmlEscaping().create();
     record Wire(String data) implements CustomPacketPayload {
-        static final Type<Wire> ID=new Type<>(Identifier.fromNamespaceAndPath("boxcrew","dispatch_v1"));
+        static final Type<Wire> ID=new Type<>(Identifier.fromNamespaceAndPath("boxcrew","dispatch_v2"));
         public Type<Wire> type(){return ID;}
     }
     record HubWire(String data) implements CustomPacketPayload {
-        static final Type<HubWire> ID=new Type<>(Identifier.fromNamespaceAndPath("boxcrew","hub_v1"));
+        static final Type<HubWire> ID=new Type<>(Identifier.fromNamespaceAndPath("boxcrew","hub_v2"));
         public Type<HubWire> type(){return ID;}
     }
     record FleetWire(String data) implements CustomPacketPayload {
-        static final Type<FleetWire> ID=new Type<>(Identifier.fromNamespaceAndPath("boxcrew","fleet_v1"));
+        static final Type<FleetWire> ID=new Type<>(Identifier.fromNamespaceAndPath("boxcrew","fleet_v2"));
         public Type<FleetWire> type(){return ID;}
     }
     record Message(String op,Order order){}

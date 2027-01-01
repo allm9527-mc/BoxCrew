@@ -57,6 +57,11 @@ final class Bridge {
             check(Hub.current==null||!Hub.current.requests.containsKey(uuid),"等待模型调度完成");
             check(!jobs.containsKey(uuid)&&assigned(uuid)==null,"已有任务运行中");
             check(!p.isSpectator()&&p.isAlive(),"请退出旁观模式");
+            if("status".equals(request.op())){
+                var server=p.level().getServer();
+                tell(p,"我的权限 · "+Access.describe(server,Access.read(Access.path(server)),p.nameAndId()));
+                return;
+            }
             var order=request.order();order.validate(true);Access.authorize(p,order);
             boolean inspect="inspect".equals(request.op());
             check(inspect||"run".equals(request.op()),"任务类型无效");

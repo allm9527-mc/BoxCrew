@@ -26,7 +26,7 @@ public final class Client implements ClientModInitializer {
     static void scan(){
         world();
         if(!ClientPlayNetworking.canSend(BoxCrew.HubWire.ID)){
-            service=ClientPlayNetworking.canSend(BoxCrew.Wire.ID)?"旧版服务已禁用，请升级":"没有发现 BoxCrew 调度接口";return;
+            service=ClientPlayNetworking.canSend(BoxCrew.Wire.ID)?"旧版服务已禁用，请升级":"未发现兼容的 BoxCrew 0.7+ 调度接口";return;
         }
         service="查询服务器能力…";
         ClientPlayNetworking.send(new BoxCrew.HubWire(BoxCrew.JSON.toJson(new Hub.Request("hello",0,"",null))));
@@ -126,8 +126,8 @@ public final class Client implements ClientModInitializer {
         if(run!=null||busy)throw new IllegalArgumentException("已有操作进行中");
         if(!cfg.bridge&&!Volunteer.session.isEmpty())throw new IllegalArgumentException("请先退出接管");
         if(cfg.bridge){
-            if(mc().getSingleplayerServer()==null&&!features.contains("survival"))
-                throw new IllegalStateException("请将服务端更新到原版交互版本并重新检测");
+            if(mc().getSingleplayerServer()==null&&!features.contains("player_actions"))
+                throw new IllegalStateException("派单需要 0.7.0 及以上版本，请同步更新服务端并重新检测");
             send(execute?"run":"inspect",plan);
             message("正在请求服务器…");
         }else{
@@ -139,13 +139,13 @@ public final class Client implements ClientModInitializer {
             message("开始逐箱盘点 · 按住 F8 紧急停止");
         }
     }
-    static void spawn(){
+    static void checkOnline(){
         world();
         var names=cfg.workers();
-        if(names.isEmpty()||names.size()>8||names.stream().anyMatch(s->!s.matches("[A-Za-z0-9_]{1,16}")))
-            throw new IllegalArgumentException("先在假人模式填写 1 至 8 个合法名称");
-        for(String n:new LinkedHashSet<>(names))mc().getConnection().sendCommand("player "+n+" spawn");
-        message("已请求 Carpet 召唤 "+names+"，请核对服务器反馈");
+        if(names.isEmpty()||names.size()>8)throw new IllegalArgumentException("请填写 1 至 8 个在线执行者");
+        var connection=mc().getConnection();
+        var missing=names.stream().filter(n->connection.getPlayerInfoIgnoreCase(n)==null).toList();
+        message(missing.isEmpty()?"已确认在线 "+names:"未在在线列表中找到 "+missing);
     }
     @Override public void onInitializeClient(){
         for(String dependency:List.of("malilib","litematica")){

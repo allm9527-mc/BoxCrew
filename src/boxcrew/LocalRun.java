@@ -3,6 +3,7 @@ package boxcrew;
 import java.util.*;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -22,6 +23,9 @@ final class LocalRun extends MenuRun {
         super(Client.mc().player,order,execute,execute?Order.pos(padText):null,
             order.craft()?Catalog.local():new Planner.Book(),reserved);
         checkBaritone();
+        // Fail before picking up stock, even if the first action uses a different slot.
+        if(execute){requireBinding(0);requireBinding(8);}
+        requireBinding(7);
         scan();
     }
     static void checkBaritone(){
@@ -29,6 +33,27 @@ final class LocalRun extends MenuRun {
             throw new IllegalStateException("当前账号需要 Baritone API Fabric 1.18.0");
         try {baritone.api.BaritoneAPI.getProvider().getPrimaryBaritone();}
         catch(LinkageError|RuntimeException e){throw new IllegalStateException("请安装 Baritone API 版并移除重复版本");}
+    }
+    KeyMapping binding(int slot){
+        var opt=mc.options;
+        var key=opt.keyHotbarSlots[slot];
+        // Vanilla binds F3+1..4 to debug charts. These require a separate modifier.
+        boolean shared=Arrays.stream(opt.keyMappings).anyMatch(other->other!=key&&key.same(other)
+            &&other!=opt.keyDebugPofilingChart&&other!=opt.keyDebugFpsCharts
+            &&other!=opt.keyDebugNetworkCharts&&other!=opt.keyDebugLightmapTexture);
+        return key.isUnbound()||shared?null:key;
+    }
+    void requireBinding(int slot){
+        check(binding(slot)!=null,"请给快捷栏第 "+(slot+1)+" 格设置独立按键");
+    }
+    // Let Minecraft process the hotbar binding. MenuRun waits for the selected slot.
+    void chooseHotbar(int slot){
+        if(mc.player!=self||mc.screen!=null||mc.getOverlay()!=null||self.isSpectator()||self.isCreative())return;
+        var key=binding(slot);
+        if(completed&&(key==null||mc.options.keyDebugModifier.isDown()))return;
+        check(key!=null,"请给快捷栏第 "+(slot+1)+" 格设置独立按键");
+        check(!mc.options.keyDebugModifier.isDown(),"请松开调试组合键");
+        KeyMapping.click(net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.getBoundKeyOf(key));
     }
     void closeMenu(){self.closeContainer();}
     void resetPath(){walker.reset();}

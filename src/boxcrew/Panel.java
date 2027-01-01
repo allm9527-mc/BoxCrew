@@ -27,7 +27,7 @@ final class Panel extends GuiBase {
     List<FormattedCharSequence> lines=List.of();
 
     Panel(Screen parent){
-        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.6.0");
+        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.7.0");
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void closeGui(boolean back){onClose();}
@@ -151,7 +151,7 @@ final class Panel extends GuiBase {
         button(third*2,91,w-third*2,c.machines?"含设备库存":"仅仓储容器","启用设备后可能取走燃料和机器中的物品",()->{c.machines=!c.machines;refresh();});
         if(c.bridge){
             row("执行者",114);edit(62,114,w-116,c.bots,160,v->c.bots=v);
-            button(w-49,114,49,"召唤","仅用于 Carpet 假人，真人请在服务接口主动开启接管",Client::spawn);
+            button(w-49,114,49,"查在线","仅核对在线名单。请先手动上线假人或开启真人接单",Client::checkOnline);
         }else{
             row("账号分片",114);edit(62,114,57,c.part,5,v->c.part=v);
             label("单人 1/1   ·   多人如 1/2",128,119,w-128,FAINT);
@@ -160,7 +160,7 @@ final class Panel extends GuiBase {
         btn(w/2,136,w-w/2,"请求模型调度",()->{Client.prepare(true);go(4);});
         btn(0,158,w/2-2,"只盘点库存",()->{Client.dispatch(false);if(c.bridge)go(4);});
         btn(w/2,158,w-w/2,"确认执行",()->{Client.dispatch(true);if(c.bridge)go(4);});
-        if(foot>=200)hint(c.bridge?"填假人或已接单玩家名。真人需请求模型调度。":"第 1 格可留空或放镐，其余背包和副手留空。",183);
+        if(foot>=200)hint(c.bridge?"填在线假人或已接单玩家名。真人需请求模型调度。":"第 1 格可留空或放镐，其余背包和副手留空。",183);
     }
     void api(){
         row("调度服务",46);label(Client.service,62,51,w-65,MINT);
@@ -170,7 +170,7 @@ final class Panel extends GuiBase {
             "仅限本次连接及当前仓区、工作台、收货箱和放盒位。授权后自动取料、合成和配送，F8 立即退出。",()->{Volunteer.toggle();onClose();});
         hint("本次连接内自动执行派单。请用专用账号，F8 退出。",135);
         btn(0,151,w/2-2,"重新检测",()->{Client.scan();refresh();});
-        btn(w/2,151,w-w/2,"查询我的权限",()->{Client.world();if(!Client.hub)throw new IllegalArgumentException("服务未连接");mc.getConnection().sendCommand("boxcrew status");onClose();});
+        btn(w/2,151,w-w/2,"查询我的权限",()->{Client.world();if(!Client.hub)throw new IllegalArgumentException("服务未连接");Client.send("status",null);onClose();});
     }
     int rows(){return Math.max(1,(foot-72)/21);}
     int logRows(){return Math.max(1,(foot-72)/11);}

@@ -6,6 +6,7 @@ import carpet.patches.EntityPlayerMPFake;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.phys.*;
@@ -13,6 +14,7 @@ import static boxcrew.Bridge.check;
 
 /** Loaded, walkable blocks only. Walk by sending Carpet movement input, never by advancing the entity position. */
 final class BotPath {
+    final ServerPlayer owner;
     final EntityPlayerMPFake bot;
     final EntityPlayerActionPack keys;
     final ServerLevel level;
@@ -21,10 +23,11 @@ final class BotPath {
     BlockPos target;
     int age,stalled,settle,retries;
     double best=Double.MAX_VALUE;
-    BotPath(EntityPlayerMPFake bot){
+    BotPath(ServerPlayer owner,EntityPlayerMPFake bot){
+        this.owner=owner;
         this.bot=bot;level=bot.level();keys=((ServerPlayerInterface)bot).getActionPack();
     }
-    void halt(){keys.stopMovement();bot.setJumping(false);}
+    void halt(){keys.stopMovement();}
     void reset(){halt();path.clear();blocked.clear();best=Double.MAX_VALUE;age=stalled=settle=retries=0;target=null;}
     static boolean floor(ServerLevel l,BlockPos pos){
         if(l.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)==null||
@@ -56,17 +59,17 @@ final class BotPath {
     }
     void route(BlockPos at,boolean top,boolean exact){
         var from=bot.blockPosition();
-        if(Bridge.teleport()){
-            BlockPos bestPos=null;double nearest=Double.MAX_VALUE;
+        if(retries==1&&Travel.allowed(owner,bot)){
+            BlockPos dest=null;double nearest=Double.MAX_VALUE;
             for(var q:BlockPos.betweenClosed(at.offset(-3,-2,-3),at.offset(3,2,3))){
-                if(!floor(level,q)||!stance(q,at,top,exact)||q.distSqr(at)>=nearest)continue;
-                if(!level.noCollision(bot,bot.getBoundingBox().move(Vec3.atBottomCenterOf(q).subtract(bot.position()))))continue;
-                nearest=q.distSqr(at);bestPos=q.immutable();
+                if(q.distSqr(at)>=nearest||!floor(level,q)||!stance(q,at,top,exact))continue;
+                if(!Travel.safe(owner,bot,q))continue;
+                nearest=q.distSqr(at);dest=q.immutable();
             }
-            check(bestPos!=null,"传送点附近无安全站位");
-            halt();
-            check(bot.teleportTo(level,bestPos.getX()+0.5,bestPos.getY(),bestPos.getZ()+0.5,Set.of(),bot.getYRot(),0,false),"传送被拒绝");
-            return;
+            if(dest!=null){
+                halt();
+                if(Travel.request(owner,bot,dest))return;
+            }
         }
         var open=new PriorityQueue<Node>(Comparator.comparingInt(Node::score));
         var distance=new HashMap<BlockPos,Integer>();
@@ -115,7 +118,8 @@ final class BotPath {
         }
         keys.lookAt(new Vec3(point.x,bot.getEyeY(),point.z));
         keys.setForward(dist<0.36?0.48F:1F);
-        bot.setJumping(next.getY()>bot.getY()+0.45);
+        if(bot.onGround()&&next.getY()>bot.getY()+0.45)
+            keys.start(EntityPlayerActionPack.ActionType.JUMP,EntityPlayerActionPack.Action.once());
         return false;
     }
 }

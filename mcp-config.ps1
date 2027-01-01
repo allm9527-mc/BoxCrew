@@ -7,7 +7,7 @@ $ErrorActionPreference='Stop'
 $instancePath=(Resolve-Path -LiteralPath $Instance).Path
 $gameRoot=Split-Path (Split-Path $instancePath)
 $java=(Resolve-Path -LiteralPath "$Jdk\bin\java.exe").Path
-$jar=(Resolve-Path -LiteralPath "$instancePath\mods\boxcrew-0.6.0+26.1.2.jar").Path
+$jar=(Resolve-Path -LiteralPath "$instancePath\mods\boxcrew-0.7.0+26.1.2.jar").Path
 $gson=(Resolve-Path -LiteralPath "$gameRoot\libraries\com\google\code\gson\gson\2.13.2\gson-2.13.2.jar").Path
 $launchArgs=@('-XX:-UsePerfData','-Dfile.encoding=UTF-8','-cp',"$jar;$gson",'boxcrew.mcp.McpServer',$instancePath)
 if ($Code) { $launchArgs+='--code' }

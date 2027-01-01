@@ -110,6 +110,9 @@ public final class Checks {
         ok(!scope.accepts(new Order(scope.area(),scope.table(),"",List.of(),true,false,bounded.demand()),"overworld"),"recipient");
         ok(!scope.accepts(new Order(scope.area(),scope.table(),scope.dest(),List.of(),true,true,bounded.demand()),"overworld"),"machines");
         var defaults=Provider.Config.defaults();
+        var id=UUID.fromString("36c1ce19-32aa-42bd-93c5-791dd9f5d430");
+        ok(Travel.command(id,new net.minecraft.core.BlockPos(-43,64,12)).equals(
+            "teleport "+id+" -42.5 64 12.5"),"only a UUID and centered coordinates");
         ok(!defaults.teleport(),"no default teleport");
         var old=BoxCrew.JSON.toJsonTree(defaults).getAsJsonObject();
         old.remove("teleport");

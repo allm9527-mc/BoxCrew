@@ -15,7 +15,7 @@ import net.minecraft.server.players.NameAndId;
 
 final class Hub implements AutoCloseable {
     static volatile Hub current;
-    static final String VERSION="0.6.0";
+    static final String VERSION="0.7.0";
     final MinecraftServer server;
     final Web web;
     final AtomicLong serial=new AtomicLong();
@@ -61,7 +61,7 @@ final class Hub implements AutoCloseable {
         if(!ServerPlayNetworking.canSend(p,BoxCrew.HubWire.ID))return;
         var h=current;
         boolean ready=h!=null&&h.web.config.ready();
-        var features=type.equals("hello")&&h!=null?List.of("plan","agent","warehouse","recipes","delivery","stop","fleet","survival"):List.<String>of();
+        var features=type.equals("hello")&&h!=null?List.of("plan","agent","warehouse","recipes","delivery","stop","fleet","survival","player_actions"):List.<String>of();
         String json=BoxCrew.JSON.toJson(new Reply(type,id,msg,o,ready,features));
         if(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>29000)
             json=BoxCrew.JSON.toJson(new Reply("error",id,"清单过长，请分批提交",null,ready,List.of()));
