@@ -58,6 +58,14 @@ abstract class MenuRun {
     final boolean execute;
     final BlockPos pad;
     String shellId;
+    // One shipment may need several trips to the shelves. Reserve finished goods until delivery.
+    final Map<String,Integer> staged=new LinkedHashMap<>();
+    int refills;
+    int stagedSlots(){
+        int slots=0;
+        for(var e:staged.entrySet())slots+=Math.ceilDiv(e.getValue(),Catalog.limit(e.getKey()));
+        return slots;
+    }
     final Deque<Job> queue=new ArrayDeque<>();
     final Map<BlockPos,Snapshot> seen=new LinkedHashMap<>();
     final Map<String,Integer> remaining;
@@ -247,7 +255,12 @@ abstract class MenuRun {
             s.items.forEach((k,v)->Planner.add(stock,k,v));
         }
         int boxes=shells.values().stream().mapToInt(Integer::intValue).sum();
-        shellId=shells.keySet().stream().filter(remaining::containsKey).findFirst()
+        var wanted=new LinkedHashMap<>(remaining);
+        staged.forEach((k,n)->Planner.add(wanted,k,-n));
+        if(!staged.isEmpty()){
+            check(Catalog.emptyBox(inv(8))&&Catalog.id(inv(8)).equals(shellId),"预留空盒已变动");
+            boxes++;
+        }else shellId=shells.keySet().stream().filter(remaining::containsKey).findFirst()
             .orElse(shells.isEmpty()?null:shells.keySet().iterator().next());
         boolean credit=shellId!=null&&remaining.containsKey(shellId);
         var display=new LinkedHashMap<>(stock);display.putAll(shells);
@@ -263,21 +276,26 @@ abstract class MenuRun {
                 Planner.add(stock,Catalog.id(stack),stack.getCount());
             }
         }
-        int cap=execute?Math.min(27,Math.max(1,free-3)):27;
+        staged.forEach((k,n)->{
+            check(pocket.getOrDefault(k,0)>=n,"暂存成品已变动");
+            Planner.add(pocket,k,-n);Planner.add(stock,k,-n);
+        });
+        int cap=execute?Math.min(27-stagedSlots(),Math.max(1,free-3)):27;
+        boolean limited=false;
         int perItem=64;
         do{
-            Map<String,Integer> need=remaining;
+            Map<String,Integer> need=wanted;
             if(cap==1&&perItem<64){
                 need=new LinkedHashMap<>();
-                for(var e:remaining.entrySet())need.put(e.getKey(),Math.min(perItem,e.getValue()));
+                for(var e:wanted.entrySet())need.put(e.getKey(),Math.min(perItem,e.getValue()));
             }
             batch=planner.next(need,stock,cap,order.craft());
             take=new LinkedHashMap<>(batch.take);
             pocket.forEach((k,v)->Planner.add(take,k,-Math.min(v,take.getOrDefault(k,0))));
-            long input=take.entrySet().stream().mapToLong(e->(e.getValue()+Catalog.limit(e.getKey())-1)/Catalog.limit(e.getKey())).sum();
-            if(!execute||input+batch.craftTotals().size()+1<=free)break;
+            if(!execute||batch.peakSlots(Catalog::limit)+1<=free)break;
+            limited=true;
             if(cap==1&&perItem>1)perItem/=2;
-            else cap--;
+            else cap=Math.min(cap-1,Math.max(1,batch.slots-1));
         }while(cap>0);
         var info=Bridge.summary(seen.size(),0,boxes,remaining,display,batch,planner,order.craft());
         if(filledBoxes>0){
@@ -287,12 +305,16 @@ abstract class MenuRun {
         }
         if(!execute){completed=true;result=info;message(info);return;}
         if(cap<1||boxes<1||(batch.cargo.isEmpty()&&!credit)){
+            if(!staged.isEmpty()){
+                batch=new Planner.Batch(Map.of());
+                deliver(false);
+                return;
+            }
             result="未全部完成 · "+(cap<1?"背包空间不足":boxes<1?"缺空潜影盒":"缺料")+" · 已交付 "+trips+" 盒\n"+info;message(result);return;
         }
         checkPad();tool();
         message("第 "+(trips+1)+" 盒 · 取料 "+batch.slots+" 格\n"+info);
-        load=new LinkedHashMap<>(batch.cargo);
-        boolean found=false;
+        boolean found=!staged.isEmpty();
         for(var e:seen.entrySet()){
             boolean getBox=!found && e.getValue().shells.containsKey(shellId);
             if(getBox)found=true;
@@ -305,6 +327,19 @@ abstract class MenuRun {
             once(()->message("工作台合成 · "+batch.craftTotals()));
             interact(order.station(),true,this::craft);
         }
+        if(!credit&&limited&&!batch.cargo.equals(wanted)&&stagedSlots()+batch.slots<27){
+            once(()->{
+                batch.cargo.forEach((id,n)->Planner.add(staged,id,n));
+                refills++;
+                message("同一盒继续备料 · 暂存 "+staged+" · 未交付");
+                scan();
+            });
+        }else deliver(credit);
+    }
+    void deliver(boolean credit){
+        staged.forEach((k,n)->Planner.add(batch.cargo,k,n));
+        staged.clear();
+        load=new LinkedHashMap<>(batch.cargo);
         if(batch.cargo.isEmpty()){
             once(()->{shell=((BlockItem)inv(8).getItem()).getBlock();boxCountBefore=0;});
         }else{
@@ -369,9 +404,14 @@ abstract class MenuRun {
         }
         return true;
     }
+    boolean fillRecipe(Planner.Step recipe){return false;}
+    boolean fastCraft(){return false;}
     boolean craft(){
         if(step>=batch.steps.size())return true;
         var s=batch.steps.get(step);
+        if(slot==0&&fillRecipe(s)){
+            slot=9;delay=1;return false;
+        }
         while(slot<9){
             String id=s.grid().get(slot);
             var cell=menu.getSlot(1+slot++);
@@ -381,17 +421,49 @@ abstract class MenuRun {
             check(src!=null,"背包缺少 "+id);
             move(src,cell,1);return false;
         }
+        check(menu.getCarried().isEmpty(),"合成光标尚未清空");
+        for(int i=0;i<9;i++){
+            var cell=menu.getSlot(i+1).getItem();var id=s.grid().get(i);
+            check(id.isEmpty()?cell.isEmpty():equal(cell,id)&&cell.getCount()==1,"合成格与配方不一致，请检查工作台");
+        }
         Slot out=menu.getSlot(0);
         if(!equal(out.getItem(),s.rule().output())||out.getItem().getCount()!=s.rule().count()){
             check(++wait<=60,"服务器配方不匹配 "+s.rule().output());return false;
         }
         move(out,spare(out.getItem(),s.rule().count()),s.rule().count());
+        if(fastCraft()){
+            // A whole recipe result needs just one additional click. Verify the transfer next tick.
+            transfer.advance();delay=0;
+        }
         wait=slot=0;
         if(++cycle==s.times()){cycle=0;step++;}
         return false;
     }
+    // A shulker drops as a real entity. Another player can collect it during the pickup delay.
+    static boolean pickupClear(Player self,BlockPos pos){
+        for(var other:self.level().players()){
+            if(other!=self&&other.isAlive()&&!other.isSpectator()&&other.distanceToSqr(pos.getCenter())<9.0)return false;
+        }
+        return true;
+    }
+    int blockedTicks,clearTicks;
+    boolean safeToHandleBox(){
+        if(pickupClear(p,pad)){
+            if(blockedTicks==0)return true;
+            if(++clearTicks<10)return false;
+            blockedTicks=clearTicks=0;
+            message("装盒位已清空，继续作业");return true;
+        }
+        if(digging){stopDig();digging=false;turn=0;wait=0;}
+        if(blockedTicks==0||clearTicks>0)resetPath();
+        clearTicks=0;
+        if(blockedTicks++%100==0)message("等待其他玩家离开装盒位 3 格范围 · "+Order.coords(pad));
+        check(blockedTicks<=2400,"装盒位旁仍有玩家，已停止，请核对背包及 "+Order.coords(pad));
+        return false;
+    }
     boolean place(){
         if(turn==0){
+            if(!safeToHandleBox())return false;
             checkPad();if(!select(8))return false;
             check(Catalog.emptyBox(inv(8)),"未取得空盒");
             var hit=approach(pad.below(),true);
@@ -423,6 +495,7 @@ abstract class MenuRun {
             resetPath();stopDig();digging=false;wait=0;delay=6;return true;
         }
         check(level.getBlockState(pad).getBlock()==shell,"只允许回收本次放置的盒子");
+        if(!safeToHandleBox())return false;
         check(++wait<300,"回收超时 "+Order.coords(pad));tool();if(!select(0))return false;
         var hit=approach(pad,false);
         if(hit==null)return false;
@@ -440,7 +513,7 @@ abstract class MenuRun {
         int count=0;for(int i=0;i<36;i++)if(matchesCargo(inv(i)))count++;return count;
     }
     boolean pickup(){
-        check(++wait<180,"没有拾取到本批潜影盒，请检查 "+Order.coords(pad));
+        check(++wait<180,"没有拾取到本批潜影盒，请先核对附近玩家背包和装盒位 "+Order.coords(pad));
         if(matchingBoxes()<=boxCountBefore){
             if(wait>10)walkToDrop();
             return false;

@@ -3,6 +3,8 @@ param(
  [string]$Jdk = "$env:APPDATA\.minecraft\runtime\java-runtime-epsilon",
  [string]$Out = "$PSScriptRoot\build",
  [switch]$Test,
+ [ValidateRange(0,86400)][int]$StressSeconds = 0,
+ [ValidateRange(0,100000)][int]$BulkOrders = 0,
  [string]$ExtraMods = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -24,7 +26,7 @@ foreach($lib in $meta.libraries) {
     if(Test-Path -LiteralPath $path){$cp += $path}
 }
 $cp += @(Get-ChildItem -LiteralPath "$Instance\.fabric\processedMods" -Filter 'fabric-*.jar' | ForEach-Object FullName)
-$cp += @(Get-ChildItem -LiteralPath "$Instance\mods" -Filter '*.jar' | Where-Object Name -Match '(litematica-fabric|malilib-|modmenu-|fabric-carpet-)' | ForEach-Object FullName)
+$cp += @(Get-ChildItem -LiteralPath "$Instance\mods" -Filter '*.jar' | Where-Object Name -Match '(litematica-fabric|malilib-|modmenu-|fabric-carpet-|itemscroller-fabric-)' | ForEach-Object FullName)
 $modDirs=@("$Instance\mods")
 if ($ExtraMods) { $modDirs += $ExtraMods }
 foreach($modDir in $modDirs) {
@@ -47,16 +49,16 @@ $candidate = "$classes.jar"
 if ($LASTEXITCODE) {throw 'Packaging failed'}
 & "$Jdk\bin\java.exe" "-Dfile.encoding=UTF-8" "$PSScriptRoot\checks\InteractionAudit.java" $candidate "$PSScriptRoot\checks\interaction-api.txt"
 if ($LASTEXITCODE) { throw 'Interaction audit failed' }
-if ($Test) {
+if ($Test -or $StressSeconds -gt 0 -or $BulkOrders -gt 0) {
     $testFiles = @(Get-ChildItem "$PSScriptRoot\tests" -Recurse -Filter '*.java' | ForEach-Object FullName)
     $testPath = (@($classes)+$cp) -join ';'
     Invoke-BoxCrewCompiler $testFiles $classes $testPath
     Push-Location $Out
     try {
-        & "$Jdk\bin\java.exe" '-Dfile.encoding=UTF-8' '-Dstdout.encoding=UTF-8' '-ea' '-cp' $testPath boxcrew.Checks "$Instance\schematics"
+        & "$Jdk\bin\java.exe" '-Xmx768m' "-Dboxcrew.stressSeconds=$StressSeconds" "-Dboxcrew.bulkOrders=$BulkOrders" '-Dfile.encoding=UTF-8' '-Dstdout.encoding=UTF-8' '-ea' '-cp' $testPath boxcrew.Checks "$Instance\schematics"
         if ($LASTEXITCODE) {throw 'Tests failed'}
     } finally {Pop-Location}
 }
-$artifact = "$Out\boxcrew-0.7.0+26.1.2.jar"
+$artifact = "$Out\boxcrew-0.8.0+26.1.2.jar"
 Move-Item -LiteralPath $candidate -Destination $artifact -Force
 Write-Output $artifact

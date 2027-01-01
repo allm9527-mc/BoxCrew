@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "boxcrew",
-  "version": "0.7.0+26.1.2",
+  "version": "0.8.0+26.1.2",
   "name": "BoxCrew · 投影备料",
   "description": "Litematica 材料调度、仓库盘点、工作台合成和 Carpet 假人配送。",
   "environment": "*",
@@ -18,5 +18,5 @@
     "fabric-api": "*",
     "carpet": "*"
   },
-  "suggests": { "litematica": "*", "malilib": ">=0.28.9", "baritone": ">=1.18.0", "chesttracker": "*", "modmenu": "*", "better-shulker-hud": "*", "quickshulker": "*" }
+  "suggests": { "litematica": "*", "malilib": ">=0.28.9", "baritone": ">=1.18.0", "chesttracker": "*", "modmenu": "*", "better-shulker-hud": "*", "quickshulker": "*", "itemscroller": "0.31.x" }
 }

@@ -35,6 +35,37 @@ final class Planner {
             add(surplus,id,-crafted);
             add(raw,id,crafted-n); add(take,id,n-crafted);
         }
+        // Simulate the ordered 3x3 operations, including non-stackable intermediate items.
+        // Account for the *actual* occupied slots, not just the number of different items.
+        int peakSlots(ToIntFunction<String> limit){
+            var bag=new HashMap<>(take);
+            int used=0;
+            for(var entry:bag.entrySet())used+=stacks(entry.getValue(),limit.applyAsInt(entry.getKey()));
+            int peak=used;
+            for(var s:steps){
+                var spend=new HashMap<String,Integer>();
+                for(var id:s.grid)if(!id.isEmpty())add(spend,id,1);
+                String output=s.rule.output;
+                int max=limit.applyAsInt(output);
+                for(int i=0;i<s.times;i++){
+                    for(var e:spend.entrySet()){
+                        int count=bag.getOrDefault(e.getKey(),0);
+                        int size=limit.applyAsInt(e.getKey());
+                        used+=stacks(count-e.getValue(),size)-stacks(count,size);
+                        add(bag,e.getKey(),-e.getValue());
+                    }
+                    int before=bag.getOrDefault(output,0);
+                    add(bag,output,s.rule.count);
+                    used+=stacks(before+s.rule.count,max)-stacks(before,max);
+                    peak=Math.max(peak,used);
+                }
+            }
+            return peak;
+        }
+        static int stacks(int n,int max){
+            if(n<0||max<=0)throw new IllegalStateException("无效的合成库存");
+            return n==0?0:1+(n-1)/max;
+        }
         Map<String,Integer> craftTotals(){
             Map<String,Integer> m=new LinkedHashMap<>();
             for(var s:steps) add(m,s.rule.output,s.times*s.rule.count);
@@ -79,8 +110,12 @@ final class Planner {
             add(b.take,id,direct);
             int done=direct;
             budget=2000;
+            // Interleave e.g. bow -> dispenser instead of storing an entire stack of bows.
+            var rules=book.get(id);
+            boolean single=craft&&rules!=null&&rules.stream().anyMatch(rule->
+                rule.grid.stream().flatMap(List::stream).anyMatch(k->limit.applyAsInt(k)==1));
             while(craft && done<wanted && budget>0){
-                int n=wanted-done;
+                int n=single?1:wanted-done;
                 while(n>0 && !obtain(b,id,n))n/=2;
                 if(n==0)break;
                 done+=n;

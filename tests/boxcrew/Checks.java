@@ -326,6 +326,10 @@ public final class Checks {
             try(var fs=FileSystems.newFileSystem(Path.of(SharedConstants.class.getProtectionDomain().getCodeSource().getLocation().toURI()))){
                 var local=Catalog.read(fs.getPath("/data/minecraft/recipe"));
                 System.out.println("Local craft outputs = "+local.size());testPlanner(local,rm);
+                int seconds=Integer.getInteger("boxcrew.stressSeconds",0);
+                int bulk=Integer.getInteger("boxcrew.bulkOrders",0);
+                CraftStress.run(rm,book,local,bulk==0?seconds:0);
+                BulkOrders.run(rm,book,local,bulk,seconds);
             }
         }
         if(args.length>0&&Files.isDirectory(Path.of(args[0]))){

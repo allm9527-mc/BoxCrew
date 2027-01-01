@@ -15,7 +15,7 @@ import net.minecraft.server.players.NameAndId;
 
 final class Hub implements AutoCloseable {
     static volatile Hub current;
-    static final String VERSION="0.7.0";
+    static final String VERSION="0.8.0";
     final MinecraftServer server;
     final Web web;
     final AtomicLong serial=new AtomicLong();

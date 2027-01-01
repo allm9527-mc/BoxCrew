@@ -60,7 +60,32 @@ final class LocalRun extends MenuRun {
     BlockHitResult approach(BlockPos at,boolean top){return walker.approach(at,top);}
     void walkToDrop(){walker.ticks++;walker.walk(pad,false,true);}
     void use(BlockHitResult hit){mc.gameMode.useItemOn(self,InteractionHand.MAIN_HAND,hit);}
+    final boolean scroller=Client.cfg.scroller&&ScrollCraft.available();
+    int scrolled;
+    @Override boolean fastCraft(){return scroller;}
+    @Override boolean fillRecipe(Planner.Step recipe){
+        if(!scroller||!(mc.screen instanceof AbstractContainerScreen<?> screen)||screen.getMenu()!=menu)return false;
+        var need=new HashMap<String,Integer>();
+        for(var id:recipe.grid())if(!id.isEmpty())Planner.add(need,id,1);
+        check(menu.getCarried().isEmpty(),"请先清空合成光标");
+        for(int i=0;i<=9;i++)check(menu.getSlot(i).getItem().isEmpty(),"工作台非空，已停止");
+        for(int i=0;i<36;i++){
+            var stack=inv(i);
+            if(stack.isEmpty())continue;
+            var id=Catalog.id(stack);
+            if(!need.containsKey(id))continue;
+            if(i==0||i==7||i==8||!Catalog.plain(stack))return false;
+            need.put(id,need.get(id)-stack.getCount());
+        }
+        check(need.values().stream().allMatch(n->n<=0),"背包原料不足");
+        if(!ScrollCraft.fill(screen,recipe.grid()))return false;
+        if(++scrolled==1)message("Item Scroller · 工作台逐份摆料");
+        return true;
+    }
     void input(AbstractContainerMenu m,int index,int button,ContainerInput action){
+        if(scroller&&m instanceof CraftingMenu&&mc.screen instanceof AbstractContainerScreen<?> screen&&screen.getMenu()==m){
+            ScrollCraft.click(screen,index,button,action);return;
+        }
         mc.gameMode.handleContainerInput(m.containerId,index,button,action,self);
     }
     void dig(BlockHitResult hit,boolean start){

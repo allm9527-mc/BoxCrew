@@ -27,7 +27,7 @@ final class Panel extends GuiBase {
     List<FormattedCharSequence> lines=List.of();
 
     Panel(Screen parent){
-        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.7.0");
+        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.8.0");
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void closeGui(boolean back){onClose();}
@@ -138,7 +138,8 @@ final class Panel extends GuiBase {
         hint("QuickShulker "+version("quickshulker")+"  ·  "+(BoxView.quick()&&c.preview?"背包悬停 Alt+V 开盒":"只读预览，无快捷开盒"),128);
         button(0,147,w/2-2,"导出 MCP 快照","将当前备料数据保存至本机，供外部 MCP 客户端读取",()->{Client.world();ContextData.export();});
         btn(w/2,147,w-w/2,"清除快照",ContextData::clearExport);
-        if(foot>=192)hint("同类集中装盒，余位混装。MCP 快照 15 分钟后失效。",174);
+        button(0,169,w,"工作台   ·   Item Scroller "+version("itemscroller")+"   "+(ScrollCraft.available()?toggle(c.scroller):"使用原版"),
+            "当前账号和接单账号优先用 Item Scroller 逐份摆料。未兼容时用原版按钮，假人始终使用原版菜单。",()->{c.scroller=!c.scroller;refresh();});
     }
     void task(){
         row("投影文件",46);
