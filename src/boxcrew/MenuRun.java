@@ -76,7 +76,9 @@ abstract class MenuRun {
     int delay,trips,turn,step,cycle,slot,wait,boxSlot=-1;
     boolean digging;
     Block shell;
-    Transfer transfer;
+    Job transfer;
+    int quickMoves;
+    boolean burst;
     ItemStack shipment;
     int boxCountBefore;
 
@@ -135,7 +137,12 @@ abstract class MenuRun {
         if(delay>0){delay--;return false;}
         if(transfer!=null){if(transfer.advance())transfer=null;return false;}
         if(queue.isEmpty())return true;
-        if(queue.getFirst().advance())queue.removeFirst();
+        // A burst is confined to one already open container. Verify every predicted move.
+        for(int i=0;i<4;i++){
+            burst=false;
+            if(queue.getFirst().advance()){queue.removeFirst();break;}
+            if(!burst||transfer!=null||delay!=0)break;
+        }
         return queue.isEmpty();
     }
     void once(Runnable action){queue.add(()->{action.run();return true;});}
@@ -203,37 +210,81 @@ abstract class MenuRun {
         input(menu,s.index,button,ContainerInput.PICKUP);
         delay=1;
     }
-    // Cursor stays in the same menu. Right clicks split exact quantities; no quick-move or drop.
-    final class Transfer {
+    // Only ordinary storage screens have predictable quick-move ordering.
+    boolean shortcut(Slot from,Slot to,int n){
+        if(!(menu instanceof ChestMenu||menu instanceof ShulkerBoxMenu)||from.getItem().getCount()!=n)return false;
+        var piece=from.getItem().copy();
+        int before=to.getItem().getCount();
+        check(menu.getCarried().isEmpty()&&from.mayPickup(p)&&n>0&&to.mayPlace(piece)
+            &&(before==0||ItemStack.isSameItemSameComponents(piece,to.getItem()))
+            &&before+n<=to.getMaxStackSize(piece),"快捷搬运前槽位已变化");
+        if(to.container==p.getInventory()){
+            if(before!=0)return false;
+            int slot=to.getContainerSlot();
+            if(slot<=8)input(menu,from.index,slot,ContainerInput.SWAP);
+            else{
+                // Use the reserved empty hand as a temporary hotbar slot for a whole stack.
+                check(inv(7).isEmpty(),"快捷栏第 8 格已变化");
+                input(menu,from.index,7,ContainerInput.SWAP);
+                check(ItemStack.matches(inv(7),piece)&&from.getItem().isEmpty()&&to.getItem().isEmpty(),"快捷取料已中断");
+                input(menu,to.index,7,ContainerInput.SWAP);
+                check(inv(7).isEmpty(),"快捷栏归位失败");
+            }
+        }else{
+            // Vanilla merges compatible stacks before using an empty slot.
+            var first=storage().stream().filter(s->s.mayPlace(piece)&&ItemStack.isSameItemSameComponents(piece,s.getItem())
+                &&s.getItem().getCount()<s.getMaxStackSize(piece)).findFirst()
+                .orElseGet(()->storage().stream().filter(s->s.mayPlace(piece)&&s.getItem().isEmpty()).findFirst().orElse(null));
+            if(first!=to)return false;
+            input(menu,from.index,0,ContainerInput.QUICK_MOVE);
+        }
+        check(from.getItem().isEmpty()&&menu.getCarried().isEmpty()&&ItemStack.isSameItemSameComponents(to.getItem(),piece)
+            &&to.getItem().getCount()==before+n,"快捷搬运未生效，已停止");
+        quickMoves++;burst=true;
+        return true;
+    }
+    // Split with a half-stack pickup where possible. For a large portion, put back the smaller remainder.
+    final class Transfer implements Job {
         final Slot from,to;
         final ItemStack piece;
         final int initial,amount;
-        int put;
+        int put,left,held;
         boolean returned;
         Transfer(Slot from,Slot to,int n){
             check(menu.getCarried().isEmpty()&&from.mayPickup(p)&&from.getItem().getCount()>=n&&n>0,"源物品已改变");
             this.from=from;this.to=to;amount=n;piece=from.getItem().copy();initial=to.getItem().getCount();
             check(to.mayPlace(piece)&&(initial==0||ItemStack.isSameItemSameComponents(piece,to.getItem()))
                 &&initial+n<=to.getMaxStackSize(piece),"目标格已改变");
-            click(from,0);
+            int half=(piece.getCount()+1)/2;
+            boolean split=n<=half&&n<piece.getCount()&&from.mayPlace(piece);
+            held=split?half:piece.getCount();
+            left=piece.getCount()-held;
+            click(from,split?1:0);
         }
-        boolean advance(){
+        public boolean advance(){
             ItemStack cur=menu.getCarried();
             if(put>0)check(ItemStack.isSameItemSameComponents(to.getItem(),piece)&&to.getItem().getCount()==initial+put,"服务器未确认移入物品");
-            if(returned||put==piece.getCount()){
+            if(returned||held==0){
+                if(!(menu instanceof CraftingMenu&&from.index==0))check(from.getItem().getCount()==piece.getCount()-amount,"拆分后源格数量不匹配");
                 check(cur.isEmpty(),"光标未清空，已暂停");return true;
             }
-            check(ItemStack.isSameItemSameComponents(cur,piece)&&cur.getCount()==piece.getCount()-put,"物品同步不一致");
-            if(put==amount){
-                check(from.getItem().isEmpty()&&from.mayPlace(cur),"不能退回拆分余量");
-                click(from,0);returned=true;
-            }else if(cur.getCount()==amount-put){
-                click(to,0);put=amount;
-            }else{click(to,1);put++;}
+            for(int i=0;i<6;i++){
+                cur=menu.getCarried();
+                check(ItemStack.isSameItemSameComponents(cur,piece)&&cur.getCount()==held,"物品同步不一致");
+                if(held==amount-put){
+                    click(to,0);put=amount;held=0;break;
+                }
+                if(put==amount||held-(amount-put)<amount-put){
+                    var old=from.getItem();
+                    check(old.getCount()==left&&(left==0||ItemStack.isSameItemSameComponents(old,piece))&&from.mayPlace(cur),"不能退回拆分余量");
+                    if(put==amount){click(from,0);returned=true;break;}
+                    click(from,1);left++;held--;
+                }else{click(to,1);put++;held--;}
+            }
             return false;
         }
     }
-    void move(Slot from,Slot to,int n){transfer=new Transfer(from,to,n);}
+    void move(Slot from,Slot to,int n){if(!shortcut(from,to,n))transfer=new Transfer(from,to,n);}
     void scan(){
         collected=false;
         seen.clear();packed.clear();locations.setLength(0);filledBoxes=0;
@@ -404,11 +455,24 @@ abstract class MenuRun {
         }
         return true;
     }
+    int portion=1;
     boolean fillRecipe(Planner.Step recipe){return false;}
-    boolean fastCraft(){return false;}
+    boolean quickResult(Planner.Step recipe){return false;}
+    boolean verifying;
+    boolean verifyResult(Planner.Step recipe){return false;}
+    void nextRecipe(Planner.Step s){
+        wait=slot=0;
+        cycle+=portion;
+        if(cycle==s.times()){cycle=0;step++;}
+        portion=1;
+    }
     boolean craft(){
         if(step>=batch.steps.size())return true;
         var s=batch.steps.get(step);
+        if(verifying){
+            if(verifyResult(s)){verifying=false;nextRecipe(s);}
+            return false;
+        }
         if(slot==0&&fillRecipe(s)){
             slot=9;delay=1;return false;
         }
@@ -424,19 +488,16 @@ abstract class MenuRun {
         check(menu.getCarried().isEmpty(),"合成光标尚未清空");
         for(int i=0;i<9;i++){
             var cell=menu.getSlot(i+1).getItem();var id=s.grid().get(i);
-            check(id.isEmpty()?cell.isEmpty():equal(cell,id)&&cell.getCount()==1,"合成格与配方不一致，请检查工作台");
+            check(id.isEmpty()?cell.isEmpty():equal(cell,id)&&cell.getCount()==portion,"合成格与配方不一致，请检查工作台");
         }
         Slot out=menu.getSlot(0);
         if(!equal(out.getItem(),s.rule().output())||out.getItem().getCount()!=s.rule().count()){
             check(++wait<=60,"服务器配方不匹配 "+s.rule().output());return false;
         }
+        if(quickResult(s)){verifying=true;wait=0;return false;}
+        check(portion==1,"批量合成接口已改变");
         move(out,spare(out.getItem(),s.rule().count()),s.rule().count());
-        if(fastCraft()){
-            // A whole recipe result needs just one additional click. Verify the transfer next tick.
-            transfer.advance();delay=0;
-        }
-        wait=slot=0;
-        if(++cycle==s.times()){cycle=0;step++;}
+        nextRecipe(s);
         return false;
     }
     // A shulker drops as a real entity. Another player can collect it during the pickup delay.
@@ -523,7 +584,7 @@ abstract class MenuRun {
             if(boxSlot<0||i==7||i==8)boxSlot=i;
         }
         check(boxSlot>=0,"找不到已装盒物品");
-        if(boxSlot==7||boxSlot==8){
+        if(boxSlot==0||boxSlot==7||boxSlot==8){
             int spare=-1;
             for(int i=9;i<36;i++)if(inv(i).isEmpty()){spare=i;break;}
             check(spare>=0,"潜影盒已到背包，请腾出第 8、9 格后继续");

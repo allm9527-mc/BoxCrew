@@ -8,6 +8,26 @@ final class Split {
         if(n<1||n>8)throw new IllegalArgumentException("执行者数量无效");
         return distribute(demand,n);
     }
+    static List<Map<String,Integer>> assigned(Order order,Map<String,String> assign){
+        if(assign.isEmpty())return parts(order.demand(),order.bots().size());
+        int n=order.bots().size();
+        var result=new ArrayList<Map<String,Integer>>();
+        for(int i=0;i<n;i++)result.add(new LinkedHashMap<>());
+        var free=new LinkedHashMap<>(order.demand());
+        for(var e:assign.entrySet()){
+            int index=order.bots().indexOf(e.getValue());
+            Bridge.check(index>=0&&free.containsKey(e.getKey()),"无效分工");
+            result.get(index).put(e.getKey(),free.remove(e.getKey()));
+        }
+        var shared=parts(free,n);
+        for(int i=0;i<n;i++){
+            var ordered=new LinkedHashMap<String,Integer>();
+            var part=result.get(i);part.putAll(shared.get(i));
+            for(var k:order.demand().keySet())if(part.containsKey(k))ordered.put(k,part.get(k));
+            result.set(i,ordered);
+        }
+        return result;
+    }
     static List<Map<String,Integer>> distribute(Map<String,Integer> demand,int n){
         if(n<1||n>32)throw new IllegalArgumentException("分片数量无效");
         var result=new ArrayList<Map<String,Integer>>();

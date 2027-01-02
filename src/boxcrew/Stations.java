@@ -39,6 +39,33 @@ final class Stations implements IRenderer {
         output.sort(Comparator.comparingDouble(p->p.distSqr(origin)));
         return output;
     }
+    static Order scope(Settings cfg,Map<String,Integer> items){
+        var pos=Client.mc().player.blockPosition();
+        String pair=(pos.getX()>>4)+" "+(pos.getZ()>>4);
+        String area=cfg.area.isBlank()?pair+" "+pair:cfg.area.trim();
+        String table=cfg.table.trim();
+        if(table.isBlank()&&(cfg.craft||cfg.bridge)){
+            var choices=find();
+            if(choices.isEmpty())throw new IllegalArgumentException("附近找不到工作台，请设置工作台坐标");
+            table=Order.coords(choices.getFirst());
+        }
+        var order=new Order(area,table,cfg.dest.trim(),cfg.workers(),cfg.craft,cfg.machines,items);
+        order.validateScope();
+        if(!items.isEmpty())order.validateItems();
+        return order;
+    }
+    static String pad(Settings cfg,Order order){
+        if(!cfg.pad.isBlank())return Order.coords(Order.pos(cfg.pad));
+        var m=Client.mc();var l=m.level;
+        var origin=order.table().isBlank()?m.player.blockPosition():order.station();
+        for(int r=2;r<=5;r++)for(var pos:BlockPos.betweenClosed(origin.offset(-r,0,-r),origin.offset(r,0,r))){
+            if(Math.max(Math.abs(origin.getX()-pos.getX()),Math.abs(origin.getZ()-pos.getZ()))!=r)continue;
+            if(Walker.ground(l,pos)&&l.isEmptyBlock(pos)&&l.isEmptyBlock(pos.above())&&l.getBlockEntity(pos.below())==null
+                &&l.getBlockState(pos.below()).isCollisionShapeFullBlock(l,pos.below())&&MenuRun.pickupClear(m.player,pos)
+                &&m.player.blockPosition().distSqr(pos)>1)return Order.coords(pos);
+        }
+        throw new IllegalArgumentException("未找到放盒空位，请在仓库坐标页指定");
+    }
     static BlockPos lookedAt(boolean above){
         Client.world();
         if(Client.mc().hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK)

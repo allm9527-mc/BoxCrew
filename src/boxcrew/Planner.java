@@ -74,6 +74,20 @@ final class Planner {
         static void replace(Map<String,Integer> a,Map<String,Integer> b){a.clear();a.putAll(b);}
     }
 
+    // "need" is one grid minus the inventory. Each ingredient must occupy one divisible stack.
+    static boolean exactBatch(Step s,int times,Map<String,Integer> need,Map<String,Integer> stacks,int room){
+        if(times<2||times>s.times||s.grid.contains(s.rule.output)||times*s.rule.count>room||
+            times*s.rule.count>Catalog.limit(s.rule.output))return false;
+        var units=new HashMap<String,Integer>();
+        for(String id:s.grid)if(!id.isEmpty())add(units,id,1);
+        if(units.isEmpty()||!units.keySet().equals(need.keySet()))return false;
+        for(var e:units.entrySet()){
+            String id=e.getKey();
+            if(stacks.getOrDefault(id,0)!=1||e.getValue()*times>Catalog.limit(id)||
+                need.get(id)!=e.getValue()*(1-times))return false;
+        }
+        return true;
+    }
     static void add(Map<String,Integer> m,String id,int n){
         if(n==0)return;
         int v=Math.addExact(m.getOrDefault(id,0),n);

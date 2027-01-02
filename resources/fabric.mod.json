@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "boxcrew",
-  "version": "0.8.0+26.1.2",
+  "version": "0.9.0+26.1.2",
   "name": "BoxCrew · 投影备料",
   "description": "Litematica 材料调度、仓库盘点、工作台合成和 Carpet 假人配送。",
   "environment": "*",

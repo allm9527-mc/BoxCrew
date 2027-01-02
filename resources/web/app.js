@@ -17,7 +17,7 @@ let follow=new Map(),pending=0;
 const active=t=>["running","queue","shipping"].includes(t.phase);
 const time=t=>new Date(t).toLocaleTimeString('zh-CN',{hour12:false});
 const phaseNames={running:"模型请求",queue:"排队中",done:"完成",shipping:"配送中",error:"失败",cancelled:"已取消"};
-const origins={web:"Web 对话",agent:"模型备料",plan:"清单校验",delivery:"假人配送"};
+const origins={web:"Web 对话",agent:"模型备料",plan:"清单校验",delivery:"协作配送",chat:"聊天备料",team_chat:"聊天派单",start:"投影备料",team_start:"投影派单"};
 const show=(name,visible)=>$(name).hidden=!visible;
 function notice(msg){$("toast").textContent=msg;show("toast",true);clearTimeout(toastTimer);toastTimer=setTimeout(()=>show("toast",false),4100)}
 function signout(){

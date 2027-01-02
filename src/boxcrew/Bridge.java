@@ -65,14 +65,33 @@ final class Bridge {
             var order=request.order();order.validate(true);Access.authorize(p,order);
             boolean inspect="inspect".equals(request.op());
             check(inspect||"run".equals(request.op()),"任务类型无效");
-            var job=new Job(p,order,inspect);
-            if(!inspect){
-                Hub.track(p,order,"原版交互 · "+order.bots());
-                Fleet.plans.remove(uuid);observed.clear();
-            }
-            jobs.put(uuid,job);
-            tell(p,(inspect?"正在逐箱盘点 · ":"已开始 · ")+order.bots());
+            var approved=Fleet.plans.get(uuid);
+            check(inspect||approved==null||approved.ticket()==0,"请通过原调度请求启动");
+            start(p,order,inspect,Map.of());
         }catch(Exception e){tell(p,"未启动 · "+error(e));}
+    }
+    static void launch(ServerPlayer p,int ticket){
+        UUID id=p.getUUID();
+        var approved=Fleet.plans.get(id);
+        check(ticket>0&&approved!=null&&approved.ticket()==ticket,"派单已失效");
+        var o=approved.order();
+        Fleet.requirePlan(p,o);
+        try{
+            check(!jobs.containsKey(id)&&assigned(id)==null&&!Fleet.members.containsKey(id),"账号正忙");
+            check(p.isAlive()&&!p.isSpectator(),"玩家状态改变");
+            o.validate(true);Access.authorize(p,o);
+            start(p,o,false,approved.assign());
+        }finally{Fleet.plans.remove(id);}
+    }
+    static void start(ServerPlayer p,Order order,boolean inspect,Map<String,String> assign){
+        var uuid=p.getUUID();
+        var job=new Job(p,order,inspect,assign);
+        if(!inspect){
+            Hub.track(p,order,"原版交互 · "+job.team.stream().map(w->w.name()+" "+w.order.demand()).toList());
+            Fleet.plans.remove(uuid);observed.clear();
+        }
+        jobs.put(uuid,job);
+        tell(p,(inspect?"正在逐箱盘点 · ":"已开始 · ")+job.team.stream().map(Worker::name).toList());
     }
     static Job assigned(UUID id){
         for(var j:jobs.values())for(var w:j.team)if(!w.done&&w.player.getUUID().equals(id))return j;
@@ -121,7 +140,7 @@ final class Bridge {
         final Set<BlockPos> pads=new HashSet<>();
         String failure;
         int age;
-        Job(ServerPlayer p,Order o,boolean inspect){
+        Job(ServerPlayer p,Order o,boolean inspect,Map<String,String> assign){
             owner=p;level=p.level();order=o;this.inspect=inspect;
             startedAsOp=Access.operator(level.getServer(),owner.nameAndId());
             Order.loaded(level,o.station());
@@ -130,7 +149,7 @@ final class Bridge {
                 var r=j.order.range();
                 check(range[2]<r[0]||r[2]<range[0]||range[3]<r[1]||r[3]<range[1],"该仓区已有任务，请稍候");
             }
-            var parts=Split.parts(o.demand(),inspect?1:o.bots().size());
+            var parts=inspect?Split.parts(o.demand(),1):Split.assigned(o,assign);
             for(int i=0;i<parts.size();i++){
                 if(parts.get(i).isEmpty())continue;
                 var name=o.bots().get(i);

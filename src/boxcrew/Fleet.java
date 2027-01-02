@@ -20,12 +20,38 @@ final class Fleet {
     }
     record Packet(String op,String session,long task,Scope scope,Order order,List<String> pads,String text,int trips){}
     record Member(ServerPlayer player,String session,Scope scope){}
-    record Approved(Order order,long until,String dimension){}
+    record Approved(Order order,long until,String dimension,int ticket,Map<String,String> assign){}
     static final Map<UUID,Member> members=new HashMap<>();
     static final Map<UUID,Approved> plans=new HashMap<>();
     static String world(ServerPlayer p){return p.level().dimension().identifier().toString();}
     static void approve(ServerPlayer p,Order o){
-        plans.put(p.getUUID(),new Approved(o,System.currentTimeMillis()+300000L,world(p)));
+        approve(p,o,0,Map.of());
+    }
+    static void approve(ServerPlayer p,Order o,int ticket,Map<String,String> assign){
+        plans.put(p.getUUID(),new Approved(o,System.currentTimeMillis()+300000L,world(p),ticket,assign));
+    }
+    static Order candidates(ServerPlayer owner,Order scope){
+        var names=new ArrayList<String>();
+        var level=owner.level();
+        var roster=scope.bots().isEmpty()?members.values().stream().map(m->m.player.nameAndId().name()).sorted().toList():scope.bots();
+        for(var name:roster){
+            var actor=level.getServer().getPlayerList().getPlayerByName(name);
+            if(actor==null||actor==owner||actor.level()!=level||!actor.isAlive()||!actor.gameMode.isSurvival())continue;
+            UUID id=actor.getUUID();
+            if(Bridge.jobs.containsKey(id)||Bridge.assigned(id)!=null||Hub.current.requests.containsKey(id))continue;
+            var m=members.get(id);
+            var one=Agent.with(scope,List.of(name),scope.demand());
+            if(!(actor instanceof carpet.patches.EntityPlayerMPFake)){
+                if(m==null||m.player!=actor||!m.scope.accepts(one,world(actor)))continue;
+                try{Access.authorize(actor,Agent.with(scope,List.of(),scope.demand()));}
+                catch(IllegalArgumentException denied){continue;}
+            }else if(scope.bots().isEmpty())continue;
+            try{Access.authorize(owner,one);}catch(IllegalArgumentException denied){continue;}
+            names.add(name);
+            if(names.size()==8)break;
+        }
+        check(!names.isEmpty(),"没有空闲且匹配仓区的执行者，请检查授权、接单开关与收货点");
+        return Agent.with(scope,names,scope.demand());
     }
     static void requirePlan(ServerPlayer p,Order o){
         var a=plans.get(p.getUUID());

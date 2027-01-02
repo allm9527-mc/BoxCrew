@@ -21,6 +21,9 @@ public final class Client implements ClientModInitializer {
     static volatile int generation;
     static boolean busy,hub,ready;
     static int connectedTicks;
+    record Pending(Order scope,boolean team,boolean chat,String pad,String dimension,int expires){}
+    static Pending auto;
+    static boolean awaitingLaunch;
     static String service="未连接",pending="";
     static List<String> features=List.of();
     static void scan(){
@@ -51,6 +54,31 @@ public final class Client implements ClientModInitializer {
             if(r.id()!=generation||!busy)return;
             ready=r.ready();
             if(r.type().equals("step")){message("服务端 · "+r.text());return;}
+            if(auto!=null){
+                var task=auto;
+                if(r.type().equals("error")){clearPending();message("调度停止 · "+r.text());return;}
+                if(awaitingLaunch){
+                    if(r.type().equals("launched"))clearPending();
+                    return;
+                }
+                Bridge.check("dispatch".equals(r.type())&&pending.equals(cfg.signature())&&task.dimension.equals(Volunteer.dimension()),
+                    "设置或维度已变化，请重新提交");
+                var order=r.order();
+                Agent.verify(task.scope,order,task.team,task.chat);
+                Bridge.check(Volunteer.session.isEmpty()&&run==null,"账号正在执行其他任务");
+                ContextData.demand=Map.copyOf(order.demand());
+                message("模型派单 · "+Hub.summary(order).lines().findFirst().orElse("")+" · "+order.demand().entrySet().stream().limit(4).toList());
+                if(task.team){
+                    awaitingLaunch=true;
+                    ClientPlayNetworking.send(new BoxCrew.HubWire(BoxCrew.JSON.toJson(new Hub.Request("launch",generation,"",null))));
+                }else{
+                    clearPending();
+                    Bridge.check(mc().screen==null,"请关闭其他界面后重新发起");
+                    run=new LocalRun(order,true,task.pad);
+                    message("开始逐箱盘点 · F8 停止");
+                }
+                return;
+            }
             busy=false;
             if(!r.type().equals("plan")){message("调度失败 · "+r.text());return;}
             if(!pending.equals(cfg.signature())){message("设置已变动，请重新生成");return;}
@@ -60,7 +88,8 @@ public final class Client implements ClientModInitializer {
                 ||o.demand().entrySet().stream().anyMatch(e->e.getValue()>base.demand().getOrDefault(e.getKey(),0)))
                 throw new IllegalArgumentException("服务器返回的清单超出本次请求范围");
             accept(o,r.text());
-        }catch(Exception e){plan=null;busy=false;message("调度响应无效，请核对清单");}
+        }catch(Exception e){plan=null;clearPending();fail(e);}
+        catch(LinkageError e){clearPending();message("模组联动接口不兼容，请检查版本");}
     }
     static Minecraft mc(){return Minecraft.getInstance();}
     static void message(String text){
@@ -73,8 +102,9 @@ public final class Client implements ClientModInitializer {
     static void world(){
         if(mc().player==null||mc().level==null)throw new IllegalArgumentException("请先进入世界");
     }
+    static void clearPending(){busy=false;auto=null;awaitingLaunch=false;}
     static void stop(){
-        generation++;busy=false;
+        generation++;clearPending();
         Volunteer.leave(true);
         if(run!=null){run.end();run=null;}
         if(mc().player!=null&&ClientPlayNetworking.canSend(BoxCrew.Wire.ID))send("stop",null);
@@ -85,6 +115,55 @@ public final class Client implements ClientModInitializer {
         String json=BoxCrew.JSON.toJson(new BoxCrew.Message(op,order));
         if(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>29000)throw new IllegalArgumentException("清单过长，请分批");
         ClientPlayNetworking.send(new BoxCrew.Wire(json));
+    }
+
+    static boolean chat(String line){
+        String prompt=Agent.mention(line);
+        if(prompt==null)return true;
+        try{
+            switch(prompt){
+                case "停止","取消","停止任务" -> stop();
+                case "进度","状态" -> mc().player.sendSystemMessage(Component.literal("[备料] "+status));
+                case "","帮助" -> mc().player.sendSystemMessage(Component.literal("[备料] @机器人 做 500 个发射器  ·  @机器人 状态  ·  F8 停止"));
+                default -> start(prompt);
+            }
+        }catch(Exception e){fail(e);}
+        catch(LinkageError e){message("联动接口不兼容，请同步更新模组");}
+        return false;
+    }
+    // Only an explicit local chat request or Start button can arm this connection.
+    static void start(String chatPrompt){
+        world();
+        boolean chat=chatPrompt!=null;
+        Bridge.check(run==null&&!busy&&Volunteer.session.isEmpty(),"当前账号正在执行任务或接单，请先停止");
+        Bridge.check(chat||!cfg.file.isBlank(),"先选择 .litematic 文件");
+        Bridge.check(hub&&features.contains("auto_dispatch")&&ClientPlayNetworking.canSend(BoxCrew.HubWire.ID),
+            "自动执行需要 BoxCrew 0.9+ 专用服，请检查服务接口");
+        Bridge.check(ready,"请服主先在管理台配置模型");
+        cfg.save();
+        int id=++generation;
+        plan=null;busy=true;pending=cfg.signature();
+        var dim=Volunteer.dimension();
+        if(mc().screen instanceof Panel)mc().setScreen(null);
+        message(chat?"正在提交聊天需求…":"读取投影需求…");
+        mc().schedule(()->{
+            if(id!=generation)return;
+            try{
+                world();
+                Bridge.check(cfg.signature().equals(pending)&&dim.equals(Volunteer.dimension()),"设置或维度已改变");
+                var scope=Stations.scope(cfg,chat?Map.of():Projection.load(cfg.file));
+                String pad=cfg.bridge?"":Stations.pad(cfg,scope);
+                if(!cfg.bridge)LocalRun.checkBaritone();
+                String prompt=chat?chatPrompt:cfg.prompt.isBlank()?"备齐投影全部材料":cfg.prompt;
+                var op=(cfg.bridge?"team_":"")+(chat?"chat":"start");
+                String json=BoxCrew.JSON.toJson(new Hub.Request(op,id,prompt,scope));
+                Bridge.check(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=29000,"清单太长，请分批");
+                auto=new Pending(scope,cfg.bridge,chat,pad,dim,connectedTicks+20000);
+                message("已提交 · 仓区 "+scope.area()+" · "+(cfg.bridge?"服务端派单":"当前账号 · 放盒 "+pad)+" · F8 停止");
+                ClientPlayNetworking.send(new BoxCrew.HubWire(json));
+            }catch(Exception e){clearPending();fail(e);}
+            catch(LinkageError e){clearPending();message("Litematica 或寻路接口不兼容");}
+        });
     }
 
     static void prepare(boolean model){
@@ -153,6 +232,7 @@ public final class Client implements ClientModInitializer {
                 throw new IllegalStateException("BoxCrew 客户端缺少前置 "+dependency+"。请安装 MaLiLib 和 Litematica 的 26.1.2 版本。");
         }
         cfg=Settings.load();
+        net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.ALLOW_CHAT.register(Client::chat);
         fi.dy.masa.malilib.event.RenderEventHandler.getInstance().registerWorldLastRenderer(Stations.INSTANCE);
         var open=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.boxcrew.panel",GLFW.GLFW_KEY_F7,KeyMapping.Category.MISC));
         var stopKey=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.boxcrew.stop",GLFW.GLFW_KEY_F8,KeyMapping.Category.MISC));
@@ -169,13 +249,16 @@ public final class Client implements ClientModInitializer {
             if(run!=null)run.end();
             Stations.clear();ContextData.reset();
             hub=false;ready=false;features=List.of();service="未连接";connectedTicks=0;
-            generation++;busy=false;run=null;plan=null;status="请生成新任务";details="";
+            generation++;clearPending();run=null;plan=null;status="请生成新任务";details="";
         });
         ClientTickEvents.END_CLIENT_TICK.register(m->{
             if(m.player==null)return;
             if(++connectedTicks==4||connectedTicks==50&&!hub)scan();
             if(connectedTicks%400==0&&hub&&!busy)scan();
             if(m.player.tickCount%5==0)Stations.update(m);
+            if(auto!=null&&(connectedTicks>auto.expires||!auto.dimension.equals(Volunteer.dimension())||!m.player.isAlive())){
+                stop();message("自动调度已超时或玩家状态改变");return;
+            }
             Volunteer.tick();
             while(stopKey.consumeClick())stop();
             while(open.consumeClick())if(m.screen==null&&run==null)m.setScreen(new Panel(null));

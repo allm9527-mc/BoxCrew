@@ -27,7 +27,7 @@ final class Panel extends GuiBase {
     List<FormattedCharSequence> lines=List.of();
 
     Panel(Screen parent){
-        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.8.0");
+        setParent(parent);useTitleHierarchy=false;setTitle("BoxCrew   /   投影备料   v0.9.0");
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void closeGui(boolean back){onClose();}
@@ -139,34 +139,36 @@ final class Panel extends GuiBase {
         button(0,147,w/2-2,"导出 MCP 快照","将当前备料数据保存至本机，供外部 MCP 客户端读取",()->{Client.world();ContextData.export();});
         btn(w/2,147,w-w/2,"清除快照",ContextData::clearExport);
         button(0,169,w,"工作台   ·   Item Scroller "+version("itemscroller")+"   "+(ScrollCraft.available()?toggle(c.scroller):"使用原版"),
-            "当前账号和接单账号优先用 Item Scroller 逐份摆料。未兼容时用原版按钮，假人始终使用原版菜单。",()->{c.scroller=!c.scroller;refresh();});
+            "工作台按订单批量摆料并 Shift 快捷合成。不可堆叠原料逐份处理。关闭后使用原版菜单。",()->{c.scroller=!c.scroller;refresh();});
     }
     void task(){
         row("投影文件",46);
         button(62,46,w-62,font.plainSubstrByWidth(c.file.isEmpty()?"选择 .litematic":c.file,w-78,true),
             c.file.isBlank()?"从 schematics 目录选择投影":c.file,this::selectFiles);
-        row("调度指令",69);edit(62,69,w-62,c.prompt,2048,v->c.prompt=v);
+        row("调度偏好",69);edit(62,69,w-62,c.prompt,2048,v->c.prompt=v).setHoverTooltip("可留空。开始运行会保留整张投影数量，按偏好选择执行者和优先级。");
         int third=w/3;
         btn(0,91,third-2,c.bridge?"服务端派单":"当前账号",()->{c.bridge=!c.bridge;refresh();});
         btn(third,91,third-2,c.craft?"允许合成":"只取现货",()->{c.craft=!c.craft;refresh();});
         button(third*2,91,w-third*2,c.machines?"含设备库存":"仅仓储容器","启用设备后可能取走燃料和机器中的物品",()->{c.machines=!c.machines;refresh();});
         if(c.bridge){
-            row("执行者",114);edit(62,114,w-116,c.bots,160,v->c.bots=v);
+            row("执行者",114);edit(62,114,w-116,c.bots,160,v->c.bots=v).setHoverTooltip("自动派单留空选择匹配的接单玩家。假人或手动模式请填写名单，多个名字用逗号隔开。");
             button(w-49,114,49,"查在线","仅核对在线名单。请先手动上线假人或开启真人接单",Client::checkOnline);
         }else{
             row("账号分片",114);edit(62,114,57,c.part,5,v->c.part=v);
-            label("单人 1/1   ·   多人如 1/2",128,119,w-128,FAINT);
+            label("仅手动分片   ·   如 1/2",128,119,w-128,FAINT);
         }
-        btn(0,136,w/2-2,Client.hub?"生成服务端清单":"生成本地清单",()->{Client.prepare(false);go(4);});
-        btn(w/2,136,w-w/2,"请求模型调度",()->{Client.prepare(true);go(4);});
-        btn(0,158,w/2-2,"只盘点库存",()->{Client.dispatch(false);if(c.bridge)go(4);});
-        btn(w/2,158,w-w/2,"确认执行",()->{Client.dispatch(true);if(c.bridge)go(4);});
-        if(foot>=200)hint(c.bridge?"填在线假人或已接单玩家名。真人需请求模型调度。":"第 1 格可留空或放镐，其余背包和副手留空。",183);
+        button(0,136,w,"§a开始运行","按整个投影自动调度并执行，忽略手动分片。F8 随时停止。也可直接在聊天框输入 @机器人 和所需物品数量。",()->Client.start(null));
+        int q=w/4;
+        btn(0,158,q-2,"生成清单",()->{Client.prepare(false);go(4);});
+        btn(q,158,q-2,"模型预览",()->{Client.prepare(true);go(4);});
+        btn(q*2,158,q-2,"只盘点库存",()->{Client.dispatch(false);if(c.bridge)go(4);});
+        btn(q*3,158,w-q*3,"确认执行",()->{Client.dispatch(true);if(c.bridge)go(4);});
+        if(foot>=200)hint(c.bridge?"执行者留空自动选接单玩家，假人请填名。":"聊天示例   @机器人 做 500 个发射器   ·   F8 停止",183);
     }
     void api(){
         row("调度服务",46);label(Client.service,62,51,w-65,MINT);
         row("模型状态",69);label(!Client.hub?"不可用":Client.ready?"服务端就绪":"待服主在 Web 管理台配置",62,74,w-65,Client.ready?MINT:GOLD);
-        hint(Client.features.contains("agent")?"已开放 · 清单校验 / 模型调度 / 盘点 / 配方 / 配送 / 取消":"进入世界后会自动检测 Fabric 服务端通道。",97);
+        hint(Client.features.contains("auto_dispatch")?"已开放 · @机器人 聊天备料 / 投影一键运行 / 多账号分工":Client.features.contains("agent")?"已开放 · 清单校验 / 模型调度 / 盘点 / 配方 / 配送 / 取消":"进入世界后会自动检测 Fabric 服务端通道。",97);
         button(0,111,w,"允许服务端 LLM 接管本账号   "+(Volunteer.enabled?"§a开":Volunteer.session.isEmpty()?"§c关":"登记中"),
             "仅限本次连接及当前仓区、工作台、收货箱和放盒位。授权后自动取料、合成和配送，F8 立即退出。",()->{Volunteer.toggle();onClose();});
         hint("本次连接内自动执行派单。请用专用账号，F8 退出。",135);
@@ -210,6 +212,9 @@ final class Panel extends GuiBase {
         }
         btn(w-157,foot+17,69,"停止任务",Client::stop);
         btn(w-84,foot+17,84,"保存并关闭",this::onClose);
+    }
+    @Override protected void drawScreenBackground(GuiContext ctx,int mx,int my){
+        fi.dy.masa.malilib.render.RenderUtils.drawRect(ctx,0,0,width,height,0xf0171e29);
     }
     @Override protected void drawContents(GuiContext ctx,int mx,int my,float partial){
         super.drawContents(ctx,mx,my,partial);

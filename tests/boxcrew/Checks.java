@@ -220,9 +220,66 @@ public final class Checks {
         catch(Provider.Problem expected){count++;}
         stop.stop();reject(stop::check);
     }
+    static void automation() throws Exception {
+        ok(Agent.mention("hello @机器人")==null&&Agent.mention("/msg @机器人")==null,"ordinary chat");
+        ok("做 500 个发射器".equals(Agent.mention(" @机器人：做 500 个发射器 ")),"private chat");
+        ok("停止".equals(Agent.mention("＠机器人 停止")),"stop");
+        var chat=new Order("0 0 0 0","1 0 1","2 0 2",List.of("A","B"),true,false,Map.of());
+        var items=Map.of("minecraft:dispenser",500,"minecraft:hopper_minecart",300);
+        var order=Agent.with(chat,chat.bots(),items);
+        var instruction=BoxCrew.JSON.toJson(Map.of("items",items));
+        var plan=BoxCrew.JSON.toJson(Map.of("workers",List.of("B","A"),"priority",List.of("minecraft:dispenser"),
+            "craft",true,"assign",Map.of("minecraft:hopper_minecart","A","minecraft:dispenser","B")));
+        ok(Agent.items(instruction).equals(items),"chat exact");
+        for(var bad:List.of("0","-1","1.2","1e5","100000001","\"1\"","true","null"))reject(()->Agent.items("{\"items\":{\"minecraft:stone\":"+bad+"}}"));
+        reject(()->Agent.items("{\"ask\":\"需要多少？\"}"));
+        reject(()->Agent.items("{\"command\":\"op A\"}"));
+        reject(()->Agent.with(chat,List.of(),Map.of("minecraft:air",1)).validate(false));
+        reject(()->Agent.with(chat,List.of(),Map.of("minecraft:missing_item",1)).validate(false));
+        reject(()->Agent.schedule(order,plan.replace("\"A\"","\"Z\"")));
+        reject(()->Agent.schedule(order,plan.replace("assign","command")));
+        reject(()->Agent.schedule(order,plan.replace("true","\"true\"")));
+        reject(()->Agent.schedule(order,plan.replace("minecraft:hopper_minecart","minecraft:piston")));
+        reject(()->Agent.verify(order,Agent.with(order,List.of("B"),Map.of("minecraft:dispenser",499)),true,false));
+        reject(()->Agent.verify(order,Agent.with(order,List.of("C"),items),true,false));
+        reject(()->Agent.verify(order,Agent.with(order,List.of(),items),true,false));
+        reject(()->Agent.verify(order,new Order(order.area(),order.table(),"",order.bots(),true,false,items),true,false));
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var requests=new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/v1/chat/completions",x->{
+            try(x){
+                var body=new String(x.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+                boolean intent=requests.incrementAndGet()==1;
+                String user=com.google.gson.JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString();
+                if(intent==user.contains("minecraft:dispenser")){x.sendResponseHeaders(400,-1);return;}
+                var payload=BoxCrew.JSON.toJson(Map.of("choices",List.of(Map.of("message",Map.of("content",intent?instruction:plan))))).getBytes();
+                x.sendResponseHeaders(200,payload.length);x.getResponseBody().write(payload);
+            }
+        });
+        server.start();
+        try{
+            var config=new Provider.Config("http://127.0.0.1:"+server.getAddress().getPort()+"/v1","mock","",2,false,false,false);
+            var out=new Provider.Output(){public void step(String s){}public void delta(String s){}};
+            for(boolean fromChat:new boolean[]{true,false}){
+                var result=Agent.run(config,"发射器 500，漏斗矿车 300",fromChat?chat:order,fromChat,o->{o.validate(true);return null;},new Provider.Stop(),out);
+                Agent.verify(order,result.order(),true,false);
+                var parts=Split.assigned(result.order(),result.assign());
+                ok(parts.equals(List.of(Map.of("minecraft:dispenser",500),Map.of("minecraft:hopper_minecart",300))),"assignment preserves orders");
+            }
+            ok(requests.get()==3,"two-stage chat, one-stage projection");
+        }finally{server.stop(0);}
+        var grid=List.of(wood,"","","","","","","","");
+        var step=new Planner.Step(new Planner.Rule(planks,4,List.of()),grid,10);
+        ok(Planner.exactBatch(step,10,Map.of(wood,-9),Map.of(wood,1),40),"exact batch");
+        ok(!Planner.exactBatch(step,10,Map.of(wood,-10),Map.of(wood,1),40),"surplus");
+        ok(!Planner.exactBatch(step,10,Map.of(wood,-9),Map.of(wood,2),40),"split stacks");
+        ok(!Planner.exactBatch(step,10,Map.of(wood,-9),Map.of(wood,1),39),"insufficient room");
+        var bow=new Planner.Step(new Planner.Rule("minecraft:dispenser",1,List.of()),List.of("minecraft:bow","","","","","","","",""),2);
+        ok(!Planner.exactBatch(bow,2,Map.of("minecraft:bow",-1),Map.of("minecraft:bow",1),20),"nonstackable");
+    }
     static void api() throws Exception {
         providerChecks();
-        var cfg=new Settings();cfg.bridge=true;String testKey="session-only-test-value";
+        var cfg=new Settings();cfg.bridge=true;cfg.bots="BC_01,BC_02";String testKey="session-only-test-value";
         var demand=Map.of(stone,200,piston,4);
         var json="{\"only\":[\"minecraft:piston\"],\"counts\":{\"minecraft:piston\":2},\"workers\":[\"BC_02\"]}";
         ok(!cfg.signature().contains(testKey),"secret on disk");
@@ -318,7 +375,7 @@ public final class Checks {
             for(var entry:TagLoader.loadTagsForExistingRegistries(resources,access))entry.apply();
             var lookup=net.minecraft.data.registries.VanillaRegistries.createLookup();
             for(var entry:BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup))entry.apply();
-            api();
+            api();automation();
             var rm=new Recipes(lookup,resources);
             var book=Catalog.fromManager(rm,FeatureFlags.DEFAULT_FLAGS);
             System.out.println("Server craft outputs = "+book.size());

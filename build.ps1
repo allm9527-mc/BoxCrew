@@ -59,6 +59,6 @@ if ($Test -or $StressSeconds -gt 0 -or $BulkOrders -gt 0) {
         if ($LASTEXITCODE) {throw 'Tests failed'}
     } finally {Pop-Location}
 }
-$artifact = "$Out\boxcrew-0.8.0+26.1.2.jar"
+$artifact = "$Out\boxcrew-0.9.0+26.1.2.jar"
 Move-Item -LiteralPath $candidate -Destination $artifact -Force
 Write-Output $artifact

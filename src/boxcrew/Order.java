@@ -35,16 +35,23 @@ record Order(String area, String table, String dest, List<String> bots, boolean 
             throw new IllegalArgumentException("区块范围按最小 X Z、最大 X Z 填写，最多 64 区块");
         return a;
     }
-    void validate(boolean bridge){
+    void validateScope(){
         range(); target();
-        if(craft||bridge)station();
-        if(bridge&&(bots.isEmpty()||bots.size()>8))throw new IllegalArgumentException("请选择 1 至 8 名假人");
+        if(craft||!bots.isEmpty())station();
+        if(bots.size()>8)throw new IllegalArgumentException("请选择 1 至 8 名执行者");
         var names=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
-        for(var n:bots)if(!n.matches("[a-zA-Z0-9_]{1,16}")||!names.add(n))throw new IllegalArgumentException("假人名称错误或重复");
+        for(var n:bots)if(!n.matches("[a-zA-Z0-9_]{1,16}")||!names.add(n))throw new IllegalArgumentException("执行者名称错误或重复");
+    }
+    void validate(boolean bridge){
+        validateScope();
+        if(bridge&&bots.isEmpty())throw new IllegalArgumentException("请填写执行者");
+        validateItems();
+    }
+    void validateItems(){
         if(demand.isEmpty()||demand.size()>768)throw new IllegalArgumentException("需要 1 至 768 种材料");
         long sum=0;
         for(var e:demand.entrySet()){
-            if(!Catalog.id(Catalog.item(e.getKey())).equals(e.getKey())||e.getValue()<=0||e.getValue()>100000000)
+            if(e.getKey().equals("minecraft:air")||!Catalog.id(Catalog.item(e.getKey())).equals(e.getKey())||e.getValue()<=0||e.getValue()>100000000)
                 throw new IllegalArgumentException("物品编号或数量无效");
             sum+=e.getValue();
         }

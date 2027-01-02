@@ -61,11 +61,22 @@ final class LocalRun extends MenuRun {
     void walkToDrop(){walker.ticks++;walker.walk(pad,false,true);}
     void use(BlockHitResult hit){mc.gameMode.useItemOn(self,InteractionHand.MAIN_HAND,hit);}
     final boolean scroller=Client.cfg.scroller&&ScrollCraft.available();
-    int scrolled;
-    @Override boolean fastCraft(){return scroller;}
+    int scrolled,massCrafts,shiftCrafts,expected;
+    int count(String id){
+        int total=0;
+        for(int i=0;i<36;i++)if(equal(inv(i),id))total+=inv(i).getCount();
+        return total;
+    }
+    int room(String id){
+        int n=0;
+        for(int i=1;i<36;i++)if(i!=7&&i!=8&&(inv(i).isEmpty()||equal(inv(i),id)))
+            n+=Catalog.limit(id)-inv(i).getCount();
+        return n;
+    }
     @Override boolean fillRecipe(Planner.Step recipe){
         if(!scroller||!(mc.screen instanceof AbstractContainerScreen<?> screen)||screen.getMenu()!=menu)return false;
         var need=new HashMap<String,Integer>();
+        var stacks=new HashMap<String,Integer>();
         for(var id:recipe.grid())if(!id.isEmpty())Planner.add(need,id,1);
         check(menu.getCarried().isEmpty(),"请先清空合成光标");
         for(int i=0;i<=9;i++)check(menu.getSlot(i).getItem().isEmpty(),"工作台非空，已停止");
@@ -75,11 +86,68 @@ final class LocalRun extends MenuRun {
             var id=Catalog.id(stack);
             if(!need.containsKey(id))continue;
             if(i==0||i==7||i==8||!Catalog.plain(stack))return false;
+            Planner.add(stacks,id,1);
             need.put(id,need.get(id)-stack.getCount());
         }
         check(need.values().stream().allMatch(n->n<=0),"背包原料不足");
-        if(!ScrollCraft.fill(screen,recipe.grid()))return false;
-        if(++scrolled==1)message("Item Scroller · 工作台逐份摆料");
+        var output=recipe.rule().output();
+        int times=recipe.times()-cycle;
+        int space=room(output);
+        if(space<recipe.rule().count())return false;
+        boolean mass=Planner.exactBatch(recipe,times,need,stacks,space);
+        portion=mass?times:1;
+        expected=count(output)+portion*recipe.rule().count();
+        if(!ScrollCraft.fill(screen,recipe,mass)){portion=1;return false;}
+        scrolled+=portion;
+        if(mass){
+            massCrafts++;
+            message("Item Scroller · 整批快捷合成 "+output+" × "+portion*recipe.rule().count());
+            // The mod may already have taken the result. Never re-submit the recipe.
+            if(count(output)>expected-portion*recipe.rule().count()||menu.getSlot(0).getItem().isEmpty()&&gridEmpty()){
+                verifying=true;wait=0;
+            }
+        }else if(scrolled==1)message("Item Scroller · 快捷摆料与 Shift 合成");
+        return true;
+    }
+    boolean gridEmpty(){
+        for(int i=1;i<=9;i++)if(!menu.getSlot(i).getItem().isEmpty())return false;
+        return true;
+    }
+    @Override boolean quickResult(Planner.Step recipe){
+        if(!scroller||!(mc.screen instanceof AbstractContainerScreen<?> screen)||screen.getMenu()!=menu)return false;
+        var output=recipe.rule().output();
+        int made=portion*recipe.rule().count();
+        if(room(output)<made)return false;
+        expected=count(output)+made;
+        ScrollCraft.take(screen);
+        shiftCrafts++;
+        return true;
+    }
+    @Override boolean verifyResult(Planner.Step recipe){
+        check(menu.getCarried().isEmpty(),"快捷合成后光标非空");
+        String id=recipe.rule().output();
+        int actual=count(id);
+        check(actual<=expected,"成品超出预期，已停止");
+        if(actual!=expected||!gridEmpty()||!menu.getSlot(0).getItem().isEmpty()){
+            check(++wait<=60,"快捷合成数量不符 "+id+" · "+actual+" / "+expected);
+            return false;
+        }
+        // Vanilla reverse quick-move visits the hotbar first. Free the reserved hand before continuing.
+        for(int i:new int[]{7,0}){
+            var stack=inv(i);
+            if(stack.isEmpty()||i==0&&validHand(stack))continue;
+            check(equal(stack,id),"预留快捷栏已变化");
+            var to=spare(stack,1);
+            if(to.getItem().isEmpty()){
+                input(menu,to.index,i,ContainerInput.SWAP);
+                check(inv(i).isEmpty()&&equal(to.getItem(),id)&&count(id)==expected,"快捷栏归位失败");
+                quickMoves++;
+            }else{
+                move(playerSlot(i),to,Math.min(stack.getCount(),to.getMaxStackSize(stack)-to.getItem().getCount()));
+                return false;
+            }
+        }
+        check(Catalog.emptyBox(inv(8)),"预留空盒已变化");
         return true;
     }
     void input(AbstractContainerMenu m,int index,int button,ContainerInput action){
