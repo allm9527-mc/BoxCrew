@@ -96,7 +96,7 @@ public final class Client implements ClientModInitializer {
         status=text.lines().findFirst().orElse("");
         details=text;
         if(mc().player!=null && !(mc().screen instanceof Panel))
-            mc().player.sendSystemMessage(Component.literal("[备料] "+status));
+            mc().player.sendSystemMessage(Lang.chat(status));
     }
     static void fail(Exception e){message("已停止 · "+Bridge.error(e));}
     static void world(){
@@ -121,10 +121,10 @@ public final class Client implements ClientModInitializer {
         String prompt=Agent.mention(line);
         if(prompt==null)return true;
         try{
-            switch(prompt){
-                case "停止","取消","停止任务" -> stop();
-                case "进度","状态" -> mc().player.sendSystemMessage(Component.literal("[备料] "+status));
-                case "","帮助" -> mc().player.sendSystemMessage(Component.literal("[备料] @机器人 做 500 个发射器  ·  @机器人 状态  ·  F8 停止"));
+            switch(prompt.toLowerCase(Locale.ROOT)){
+                case "停止","取消","停止任务","stop","cancel" -> stop();
+                case "进度","状态","status","progress" -> mc().player.sendSystemMessage(Lang.chat(status));
+                case "","帮助","help" -> mc().player.sendSystemMessage(Component.translatable("boxcrew.ui.chat_prefix",Component.translatable("boxcrew.ui.chat_help")));
                 default -> start(prompt);
             }
         }catch(Exception e){fail(e);}
@@ -154,7 +154,7 @@ public final class Client implements ClientModInitializer {
                 var scope=Stations.scope(cfg,chat?Map.of():Projection.load(cfg.file));
                 String pad=cfg.bridge?"":Stations.pad(cfg,scope);
                 if(!cfg.bridge)LocalRun.checkBaritone();
-                String prompt=chat?chatPrompt:cfg.prompt.isBlank()?"备齐投影全部材料":cfg.prompt;
+                String prompt=chat?chatPrompt:cfg.prompt.isBlank()?Lang.ui("full_order"):Lang.prompt(cfg.prompt);
                 var op=(cfg.bridge?"team_":"")+(chat?"chat":"start");
                 String json=BoxCrew.JSON.toJson(new Hub.Request(op,id,prompt,scope));
                 Bridge.check(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=29000,"清单太长，请分批");
@@ -184,7 +184,7 @@ public final class Client implements ClientModInitializer {
                 ContextData.demand=Map.copyOf(items);
                 var original=cfg.order(items,cfg.workers(),true);original.validate(cfg.bridge);
                 if(hub&&ClientPlayNetworking.canSend(BoxCrew.HubWire.ID)){
-                    var req=new Hub.Request(model?"agent":"plan",id,model?cfg.prompt:"",original);
+                    var req=new Hub.Request(model?"agent":"plan",id,model?Lang.prompt(cfg.prompt):"",original);
                     String json=BoxCrew.JSON.toJson(req);
                     if(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>29000)throw new IllegalArgumentException("请分批提交");
                     pending=snapshot;message("已提交 "+items.size()+" 种材料 · 等待服务端");
@@ -229,7 +229,7 @@ public final class Client implements ClientModInitializer {
     @Override public void onInitializeClient(){
         for(String dependency:List.of("malilib","litematica")){
             if(!FabricLoader.getInstance().isModLoaded(dependency))
-                throw new IllegalStateException("BoxCrew 客户端缺少前置 "+dependency+"。请安装 MaLiLib 和 Litematica 的 26.1.2 版本。");
+                throw new IllegalStateException(Lang.ui("missing_dependency",dependency));
         }
         cfg=Settings.load();
         net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.ALLOW_CHAT.register(Client::chat);

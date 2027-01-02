@@ -41,7 +41,7 @@ public final class BoxView {
         catch(ReflectiveOperationException|LinkageError ignored){}
         return false;
     }
-    static String source(){return reader==null?"原版":"Better Shulker HUD";}
+    static String source(){return reader==null?Lang.ui("box_source"):"Better Shulker HUD";}
     static List<ItemStack> contents(ItemStack box){
         if(reader!=null)try{
             if(reader.invoke(null,box) instanceof List<?> list && list.size()==27 && list.stream().allMatch(ItemStack.class::isInstance))
@@ -86,7 +86,7 @@ public final class BoxView {
         g.nextStratum();
         g.fill(x,y,x+width,y+height,0xff514078);
         g.fill(x+1,y+1,x+width-1,y+height-1,0xff171326);
-        String label=used+"/27 格  "+total+" 件";
+        String label=Lang.ui("box_count",used,total);
         g.text(f,f.plainSubstrByWidth(box.getHoverName().getString(),width-f.width(label)-18),x+6,y+5,0xffe9dcff,false);
         g.text(f,label,x+width-6-f.width(label),y+5,0xffb2edd1,false);
         for(int i=0;i<27;i++){
@@ -106,7 +106,7 @@ public final class BoxView {
             }
             g.itemDecorations(f,item,left,top);
         }
-        String hint=player&&quick()?"Alt+V 打开  ·  Shift 详情":source()+"  ·  Shift 详情";
+        String hint=player&&quick()?Lang.ui("box_open"):Lang.ui("box_info",source());
         g.text(f,hint,x+7,y+74,0xffcabbe9,false);
         return true;
     }

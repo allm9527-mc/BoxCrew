@@ -6,7 +6,8 @@ import net.fabricmc.loader.api.FabricLoader;
 
 final class Settings {
     String file="",area="",table="",dest="",pad="",bots="";
-    String prompt="备齐整个投影，优先处理红石元件，缺少的材料尽量合成。";
+    static final String DEFAULT_PROMPT="备齐整个投影，优先处理红石元件，缺少的材料尽量合成。";
+    String prompt=DEFAULT_PROMPT;
     boolean bridge=false,craft=true,machines=false;
     String part="1/1";
     boolean track=true,highlight=true,preview=true,scroller=true;

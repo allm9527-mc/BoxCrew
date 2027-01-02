@@ -15,7 +15,7 @@ import net.minecraft.server.players.NameAndId;
 
 final class Hub implements AutoCloseable {
     static volatile Hub current;
-    static final String VERSION="0.9.0";
+    static final String VERSION="0.10.0";
     final MinecraftServer server;
     final Web web;
     final AtomicLong serial=new AtomicLong();
@@ -248,6 +248,7 @@ final class Hub implements AutoCloseable {
             send(p,"plan",req.id,"服务端",original);return;
         }
         var level=p.level();
+        String locale=p.clientInformation().language();
         if(pool.getQueue().remainingCapacity()==0)throw new Provider.Problem("服务端队列已满，请稍后再试");
         var ctx=cfg.tools()&&!auto?evidence(p,original):Map.<String,Object>of();
         var settings=new Settings();
@@ -258,7 +259,7 @@ final class Hub implements AutoCloseable {
         try{
             enqueue(t,()->{
                 if(auto){
-                    var decision=Agent.run(cfg,req.prompt,original,chat,o->game(()->{
+                    var decision=Agent.run(cfg,req.prompt,original,chat,locale,o->game(()->{
                         t.check();
                         Bridge.check(requests.get(id)==t&&p.level()==level&&p.isAlive(),"任务环境已改变");
                         o.validate(team);Access.authorize(p,o);

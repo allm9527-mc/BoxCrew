@@ -28,7 +28,6 @@ boxcrew/Access net/minecraft/commands/CommandSourceStack.sendSuccess(Ljava/util/
 boxcrew/Access net/minecraft/commands/Commands.argument(Ljava/lang/String;Lcom/mojang/brigadier/arguments/ArgumentType;)Lcom/mojang/brigadier/builder/RequiredArgumentBuilder;
 boxcrew/Access net/minecraft/commands/Commands.literal(Ljava/lang/String;)Lcom/mojang/brigadier/builder/LiteralArgumentBuilder;
 boxcrew/Access net/minecraft/commands/SharedSuggestionProvider.suggest(Ljava/lang/Iterable;Lcom/mojang/brigadier/suggestion/SuggestionsBuilder;)Ljava/util/concurrent/CompletableFuture;
-boxcrew/Access net/minecraft/network/chat/Component.literal(Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;
 boxcrew/Access net/minecraft/resources/Identifier.toString()Ljava/lang/String;
 boxcrew/Access net/minecraft/resources/ResourceKey.identifier()Lnet/minecraft/resources/Identifier;
 boxcrew/Access net/minecraft/server/MinecraftServer.getPlayerList()Lnet/minecraft/server/players/PlayerList;
@@ -263,7 +262,8 @@ boxcrew/Client net/minecraft/client/multiplayer/ClientPacketListener.getPlayerIn
 boxcrew/Client net/minecraft/client/player/LocalPlayer.isAlive()Z
 boxcrew/Client net/minecraft/client/player/LocalPlayer.sendSystemMessage(Lnet/minecraft/network/chat/Component;)V
 boxcrew/Client net/minecraft/network/chat/Component.getString()Ljava/lang/String;
-boxcrew/Client net/minecraft/network/chat/Component.literal(Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Client net/minecraft/network/chat/Component.translatable(Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Client net/minecraft/network/chat/Component.translatable(Ljava/lang/String;[Ljava/lang/Object;)Lnet/minecraft/network/chat/MutableComponent;
 boxcrew/Client net/minecraft/world/item/Item.getDefaultInstance()Lnet/minecraft/world/item/ItemStack;
 boxcrew/Client net/minecraft/world/item/ItemStack.getHoverName()Lnet/minecraft/network/chat/Component;
 boxcrew/ContextData java/nio/file/Files.createTempFile(Ljava/nio/file/Path;Ljava/lang/String;Ljava/lang/String;[Ljava/nio/file/attribute/FileAttribute;)Ljava/nio/file/Path;
@@ -342,6 +342,8 @@ boxcrew/Hub net/minecraft/server/MinecraftServer.getPlayerList()Lnet/minecraft/s
 boxcrew/Hub net/minecraft/server/MinecraftServer.isDedicatedServer()Z
 boxcrew/Hub net/minecraft/server/MinecraftServer.isSameThread()Z
 boxcrew/Hub net/minecraft/server/MinecraftServer.submit(Ljava/util/function/Supplier;)Ljava/util/concurrent/CompletableFuture;
+boxcrew/Hub net/minecraft/server/level/ClientInformation.language()Ljava/lang/String;
+boxcrew/Hub net/minecraft/server/level/ServerPlayer.clientInformation()Lnet/minecraft/server/level/ClientInformation;
 boxcrew/Hub net/minecraft/server/level/ServerPlayer.getUUID()Ljava/util/UUID;
 boxcrew/Hub net/minecraft/server/level/ServerPlayer.isAlive()Z
 boxcrew/Hub net/minecraft/server/level/ServerPlayer.isSpectator()Z
@@ -364,6 +366,15 @@ boxcrew/Hub$Task net/minecraft/server/level/ServerPlayer.getUUID()Ljava/util/UUI
 boxcrew/Hub$Task net/minecraft/server/level/ServerPlayer.nameAndId()Lnet/minecraft/server/players/NameAndId;
 boxcrew/Hub$Task net/minecraft/server/players/NameAndId.name()Ljava/lang/String;
 boxcrew/Hub$Task net/minecraft/server/players/PlayerList.getPlayer(Ljava/util/UUID;)Lnet/minecraft/server/level/ServerPlayer;
+boxcrew/Lang net/minecraft/locale/Language.loadFromJson(Ljava/io/InputStream;Ljava/util/function/BiConsumer;)V
+boxcrew/Lang net/minecraft/network/chat/Component.empty()Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Lang net/minecraft/network/chat/Component.literal(Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Lang net/minecraft/network/chat/Component.translatable(Ljava/lang/String;[Ljava/lang/Object;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Lang net/minecraft/network/chat/Component.translatableWithFallback(Ljava/lang/String;Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Lang net/minecraft/network/chat/Component.translatableWithFallback(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Lang net/minecraft/network/chat/MutableComponent.append(Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Lang net/minecraft/network/chat/MutableComponent.append(Lnet/minecraft/network/chat/Component;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Lang net/minecraft/network/chat/MutableComponent.getString()Ljava/lang/String;
 boxcrew/LocalRun baritone/api/BaritoneAPI.getProvider()Lbaritone/api/IBaritoneProvider;
 boxcrew/LocalRun baritone/api/IBaritoneProvider.getPrimaryBaritone()Lbaritone/api/IBaritone;
 boxcrew/LocalRun net/fabricmc/fabric/api/client/keymapping/v1/KeyMappingHelper.getBoundKeyOf(Lnet/minecraft/client/KeyMapping;)Lcom/mojang/blaze3d/platform/InputConstants$Key;
@@ -494,7 +505,7 @@ boxcrew/Panel net/minecraft/core/BlockPos.getCenter()Lnet/minecraft/world/phys/V
 boxcrew/Panel net/minecraft/core/BlockPos.getX()I
 boxcrew/Panel net/minecraft/core/BlockPos.getY()I
 boxcrew/Panel net/minecraft/core/BlockPos.getZ()I
-boxcrew/Panel net/minecraft/network/chat/Component.literal(Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;
+boxcrew/Panel net/minecraft/network/chat/Component.getString()Ljava/lang/String;
 boxcrew/Projection fi/dy/masa/litematica/materials/MaterialListEntry.getCountTotal()I
 boxcrew/Projection fi/dy/masa/litematica/materials/MaterialListEntry.getStack()Lnet/minecraft/world/item/ItemStack;
 boxcrew/Projection fi/dy/masa/litematica/materials/MaterialListUtils.createMaterialListFor(Lfi/dy/masa/litematica/schematic/LitematicaSchematic;)Ljava/util/List;

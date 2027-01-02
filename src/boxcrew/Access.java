@@ -146,7 +146,7 @@ final class Access {
         return n==0?"未授权":"旧版限定仓区（"+n+" 条）";
     }
     static void reply(CommandSourceStack src,String text){
-        src.sendSuccess(()->Component.literal("[BoxCrew] "+text),false);
+        src.sendSuccess(()->Lang.admin(text),false);
     }
     static String update(MinecraftServer server,String who,String level){
         var entries=read(path(server));
@@ -176,7 +176,7 @@ final class Access {
             }
         }
         var player=server.getPlayerList().getPlayer(user.id());
-        if(player!=null)player.sendSystemMessage(Component.literal("[BoxCrew] "+result));
+        if(player!=null)player.sendSystemMessage(Lang.admin(result));
 
         return user.name()+" · "+result;
     }
@@ -199,6 +199,6 @@ final class Access {
             String mode=switch(verb){case "reset"->"DEFAULT";case "revoke"->"DENY";default->machines?"MACHINES":"STORAGE";};
             reply(src,update(server,StringArgumentType.getString(ctx,"player"),mode));
             return 1;
-        }catch(Exception e){src.sendFailure(Component.literal("[BoxCrew] "+Bridge.error(e)));return 0;}
+        }catch(Exception e){src.sendFailure(Lang.admin(Bridge.error(e)));return 0;}
     }
 }

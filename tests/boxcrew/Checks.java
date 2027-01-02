@@ -220,6 +220,38 @@ public final class Checks {
         catch(Provider.Problem expected){count++;}
         stop.stop();reject(stop::check);
     }
+    static Map<String,String> translations(String language)throws Exception {
+        var values=new HashMap<String,String>();
+        try(var in=Checks.class.getResourceAsStream("/assets/boxcrew/lang/"+language+".json")){
+            net.minecraft.locale.Language.loadFromJson(Objects.requireNonNull(in),values::put);
+        }
+        return values;
+    }
+    static void languages() throws Exception {
+        var en=translations("en_us");var zh=translations("zh_cn");
+        ok(en.keySet().equals(zh.keySet())&&en.size()>400,"language coverage");
+        ok(en.values().stream().noneMatch(s->s.matches(".*[\\p{IsHan}].*")),"untranslated English");
+        for(String key:en.keySet()){
+            int args=zh.get(key).split("%s",-1).length-1;
+            ok(!en.get(key).isBlank()&&en.get(key).split("%s",-1).length-1==args,"translation arguments "+key);
+            String.format(Locale.ROOT,en.get(key),new Object[args]);
+            if(key.startsWith("boxcrew.msg.")){
+                String source=zh.get(key).replace("%s","42");
+                var content=Lang.field(source).getContents();
+                ok(content instanceof net.minecraft.network.chat.contents.TranslatableContents t&&t.getKey().equals(key),
+                    "status match "+key+" — "+source+" => "+content);
+            }
+        }
+        ok("make a bow".equals(Agent.mention("@BoT: make a bow")),"English chat");
+        ok("status".equals(Agent.mention("@boxcrew status")),"full name");
+        ok(Agent.mention("@bot123 hi")==null&&Agent.mention("@bot_name")==null,"do not capture player mentions");
+        ok(Agent.localized(Agent.INTENT,"en_gb").contains("in English"),"English question");
+        ok(Agent.localized(Agent.SCHEDULE,"zh_cn").contains("中文澄清"),"Chinese question");
+        ok(Lang.prompt("保留我的自定义要求").equals("保留我的自定义要求")&&Lang.prompt("").isEmpty(),"custom prompt preserved");
+        var raw="执行中 · Alex · 客户端 · 第 2 盒 · 取料 17 格\nminecraft:redstone 需 64 现有 12";
+        ok(Lang.feedback(raw).getString().equals(raw),"wire fallback when no resources are loaded");
+        ok(Lang.feedback("模型询问 · Alex · 任务完成").getString().equals("模型询问 · Alex · 任务完成"),"preserve question");
+    }
     static void automation() throws Exception {
         ok(Agent.mention("hello @机器人")==null&&Agent.mention("/msg @机器人")==null,"ordinary chat");
         ok("做 500 个发射器".equals(Agent.mention(" @机器人：做 500 个发射器 ")),"private chat");
@@ -261,7 +293,7 @@ public final class Checks {
             var config=new Provider.Config("http://127.0.0.1:"+server.getAddress().getPort()+"/v1","mock","",2,false,false,false);
             var out=new Provider.Output(){public void step(String s){}public void delta(String s){}};
             for(boolean fromChat:new boolean[]{true,false}){
-                var result=Agent.run(config,"发射器 500，漏斗矿车 300",fromChat?chat:order,fromChat,o->{o.validate(true);return null;},new Provider.Stop(),out);
+                var result=Agent.run(config,"发射器 500，漏斗矿车 300",fromChat?chat:order,fromChat,"zh_cn",o->{o.validate(true);return null;},new Provider.Stop(),out);
                 Agent.verify(order,result.order(),true,false);
                 var parts=Split.assigned(result.order(),result.assign());
                 ok(parts.equals(List.of(Map.of("minecraft:dispenser",500),Map.of("minecraft:hopper_minecart",300))),"assignment preserves orders");
@@ -365,7 +397,7 @@ public final class Checks {
     }
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();
-        accessChecks();
+        accessChecks();languages();
         if(args.length>0)mcp(Path.of(args[0]).getParent().resolve("mods"));
         ok(Panel.pack(Panel.unpack("-4 65 789",3)).equals("-4 65 789"),"coordinate roundtrip");
         ok(Panel.pack(new String[]{"","",""}).isBlank(),"optional coordinates");

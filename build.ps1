@@ -51,7 +51,7 @@ if ($LASTEXITCODE) {throw 'Packaging failed'}
 if ($LASTEXITCODE) { throw 'Interaction audit failed' }
 if ($Test -or $StressSeconds -gt 0 -or $BulkOrders -gt 0) {
     $testFiles = @(Get-ChildItem "$PSScriptRoot\tests" -Recurse -Filter '*.java' | ForEach-Object FullName)
-    $testPath = (@($classes)+$cp) -join ';'
+    $testPath = (@($classes,"$PSScriptRoot\resources")+$cp) -join ';'
     Invoke-BoxCrewCompiler $testFiles $classes $testPath
     Push-Location $Out
     try {
@@ -59,6 +59,6 @@ if ($Test -or $StressSeconds -gt 0 -or $BulkOrders -gt 0) {
         if ($LASTEXITCODE) {throw 'Tests failed'}
     } finally {Pop-Location}
 }
-$artifact = "$Out\boxcrew-0.9.0+26.1.2.jar"
+$artifact = "$Out\boxcrew-0.10.0+26.1.2.jar"
 Move-Item -LiteralPath $candidate -Destination $artifact -Force
 Write-Output $artifact

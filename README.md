@@ -6,9 +6,15 @@ BoxCrew 从 Litematica 投影生成材料清单，在指定仓区取材、合成
 
 适用于 Minecraft Java 版 26.1.2、Fabric Loader 0.19.3 和 Java 25 的实验版模组。先在测试世界或单独的仓库副本里试运行。任务会操作实际物品，假人默认步行，传送选项由服主控制。
 
+## 界面语言 / Language
+
+BoxCrew 跟随 Minecraft「选项 → 语言」，无需单独设置或重启游戏。简体中文使用 `zh_cn`，美式和英式英语使用英文资源。未适配的语言沿用 Minecraft 的英语回退。自定义偏好、文件名和玩家名保持原样。两个语言的指令入口都能使用。语言设置只影响游戏内显示和向模型请求澄清时的语言，独立 Web 管理台维持中文。
+
+BoxCrew follows Minecraft's language setting. Open **Options → Language**, select English, then return to **F7 → Tasks**. To start a full order, select a schematic and click **Start**. To use chat without a file, type `@bot make 500 dispensers`. Use `@bot status` to check progress and `@bot stop` or **F8** to stop. The `@boxcrew` alias also works. Orders are sent to the server's model and may run immediately. Use **AI preview** for a manual review of a schematic.
+
 ## 玩家快速开始
 
-专用服与客户端都装 0.9.0，服主在 [Web 管理台](WEB.md) 配好模型并授权。首次使用时确认仓区和收货方式，准备空潜影盒。执行账号需处于生存模式，清空背包、副手和光标，第 1 格可以留一把镐。玩家可任选一种入口。
+专用服与客户端都装 0.10.0，服主在 [Web 管理台](WEB.md) 配好模型并授权。首次使用时确认仓区和收货方式，准备空潜影盒。执行账号需处于生存模式，清空背包、副手和光标，第 1 格可以留一把镐。玩家可任选一种入口。
 
 - 聊天框发送 `@机器人 做 500 个发射器和 300 个漏斗矿车，优先发射器`。不需要投影文件。请写清物品和数量。如果模型要求澄清，重新发送完整需求。可用 `@机器人 状态` 查看最近进度，`@机器人 停止` 或 F8 中止。
 - F7 → 备料任务 → 选择投影 → **开始运行**。调度偏好可以留空。模型安排顺序、执行者和合成策略，保留投影全部数量。自动模式忽略手动分片。想减少数量或只做一部分时，用下方的「模型预览」并检查后手动执行。
@@ -21,12 +27,12 @@ BoxCrew 从 Litematica 投影生成材料清单，在指定仓区取材、合成
 
 - 可读取投影、配方、游戏状态和容器信息。库存仍以实际打开的菜单和服务器确认结果为准。LLM 只提交受校验的任务，不接收执行任意命令或写入存档的工具。
 - 游戏内的变动来自正常生存操作。客户端用原版按键切换快捷栏，假人使用 Carpet 动作。取料、合成、装盒、空手或用镐开采、拾取和交付都经过游戏交互。操作可能消耗材料和耐久，停止任务不会回滚。BoxCrew 只持久化自己的配置、授权和服务数据，不编辑玩家存档、区块或原版权限文件。
-- 0.9.0 使用第二版通信通道。联机调度、接单和权限查询需要两端同步升级。面板的「查在线」仅检查名单，假人需由有权限的玩家提前上线。当前账号要给快捷栏第 1、8、9 格和初始选中格设置独立按键。
+- 0.10.0 使用第二版通信通道。联机调度、接单和权限查询需要两端同步升级。面板的「查在线」仅检查名单，假人需由有权限的玩家提前上线。当前账号要给快捷栏第 1、8、9 格和初始选中格设置独立按键。
 - 每次构建都扫描成品字节码，检查对外部字段的写入和游戏接口调用。新增接口先人工审查，再更新 `checks/interaction-api.txt`。检查范围限于 BoxCrew 自身，第三方模组的内部行为请另行核实。
 
 ## 安装和选择模式
 
-退出游戏，把 `boxcrew-0.9.0+26.1.2.jar` 放进对应实例的 `mods` 文件夹。已测试的客户端依赖组合为 Fabric API 0.155.2、Carpet 26.1+v260402、MaLiLib 0.28.9、Litematica 0.27.10 和 [Baritone API Fabric 1.18.0](https://github.com/cabaletta/baritone/releases/tag/v1.18.0)。请用 API 版，不要同时装多个 Baritone。Mod Menu 18.0.0 提供第二个面板入口。ChestTracker 可选，测试版本 2.8.3+26.1.2 需配合 YACL 3.9.0 以上。没有该联动时仍然逐箱盘点。
+退出游戏，把 `boxcrew-0.10.0+26.1.2.jar` 放进对应实例的 `mods` 文件夹。已测试的客户端依赖组合为 Fabric API 0.155.2、Carpet 26.1+v260402、MaLiLib 0.28.9、Litematica 0.27.10 和 [Baritone API Fabric 1.18.0](https://github.com/cabaletta/baritone/releases/tag/v1.18.0)。请用 API 版，不要同时装多个 Baritone。Mod Menu 18.0.0 提供第二个面板入口。ChestTracker 可选，测试版本 2.8.3+26.1.2 需配合 YACL 3.9.0 以上。没有该联动时仍然逐箱盘点。
 
 | 项目 | 当前账号或主动接单的账号 | Carpet 假人 |
 | --- | --- | --- |

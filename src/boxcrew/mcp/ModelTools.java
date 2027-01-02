@@ -15,7 +15,7 @@ public final class ModelTools {
     public ModelTools(McpServer endpoint){
         this.endpoint=endpoint;
         rpc("initialize",Map.of("protocolVersion","2025-11-25","capabilities",Map.of(),
-            "clientInfo",Map.of("name","boxcrew-model","version","0.9.0")));
+            "clientInfo",Map.of("name","boxcrew-model","version","0.10.0")));
         endpoint.handle(G.toJsonTree(Map.of("jsonrpc","2.0","method","notifications/initialized")).getAsJsonObject());
         for(var entry:rpc("tools/list",Map.of()).getAsJsonArray("tools")){
             var t=entry.getAsJsonObject();

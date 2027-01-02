@@ -28,8 +28,11 @@ final class Agent {
     record Plan(Order order,Map<String,String> assign){}
     static String mention(String line){
         var s=line.stripLeading();
-        if(!s.startsWith("@机器人")&&!s.startsWith("＠机器人"))return null;
-        return s.substring(4).replaceFirst("^[\\s　:：,，]+","").strip();
+        if(s.startsWith("＠"))s="@"+s.substring(1);
+        int length=s.startsWith("@机器人")?4:s.regionMatches(true,0,"@boxcrew",0,8)?8:s.regionMatches(true,0,"@bot",0,4)?4:0;
+        if(length==0)return null;
+        if(!s.startsWith("@机器人")&&s.length()>length&&!" :：,，　\t".contains(s.substring(length,length+1)))return null;
+        return s.substring(length).replaceFirst("^[\\s　:：,，]+","").strip();
     }
     static JsonObject object(String raw){
         var data=JsonParser.parseString(raw.strip().replaceFirst("(?i)^\u0060\u0060\u0060(?:json)?","")
@@ -84,13 +87,17 @@ final class Agent {
             &&team==!answer.bots().isEmpty()&&(base.bots().isEmpty()||base.bots().containsAll(answer.bots()))
             &&(chat||base.demand().equals(answer.demand())),"调度超出本次请求的范围");
     }
-    static Plan run(Provider.Config cfg,String prompt,Order input,boolean chat,
+    static String localized(String instruction,String locale){
+        String question="zh_cn".equalsIgnoreCase(locale)?"一句简短中文澄清问题":"one short clarification question in English";
+        return instruction.replace("一句简短中文澄清问题",question);
+    }
+    static Plan run(Provider.Config cfg,String prompt,Order input,boolean chat,String locale,
                     java.util.function.Function<Order,Provider.Tools> tools,Provider.Stop stop,Provider.Output out){
         Order scope=input;
         if(chat){
             out.step("解析聊天需求");
             var messages=new ArrayList<Object>();
-            messages.add(Map.of("role","system","content",INTENT));
+            messages.add(Map.of("role","system","content",localized(INTENT,locale)));
             messages.add(Map.of("role","user","content",prompt));
             scope=with(input,input.bots(),items(Provider.run(cfg,messages,null,stop,out)));
         }
@@ -98,7 +105,7 @@ final class Agent {
         var context=tools.apply(scope);
         out.step("设计分工与合成顺序 · "+scope.demand().size()+" 种");
         var messages=new ArrayList<Object>();
-        messages.add(Map.of("role","system","content",SCHEDULE));
+        messages.add(Map.of("role","system","content",localized(SCHEDULE,locale)));
         messages.add(Map.of("role","user","content",BoxCrew.JSON.toJson(Map.of("instruction",prompt,
             "materials",scope.demand(),"workers",scope.bots(),"craft",scope.craft()))));
         return schedule(scope,Provider.run(cfg,messages,context,stop,out));
